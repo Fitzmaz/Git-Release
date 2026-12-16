@@ -11,6 +11,14 @@ const older = [
   { id: ancestor, subject: 'Update version metadata', parents: ['8000000000000000000000000000000000000000'] },
 ];
 const history = [...older, ...sampleComparison.commits];
+const dayMs = 86_400_000;
+const sampleTime = Date.now();
+const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
+const exactTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long' });
+const commitMetadata = new Map(history.map(({ id }, index) => [id, {
+  author: ['Mia', 'foo', 'Lin', 'foo', 'Mia', 'Lin', 'foo'][index],
+  timestamp: sampleTime - [63, 49, 34, 19, 13, 6, 1][index] * dayMs,
+}]));
 const files = [
   ['src/release/config.ts', 'config'],
   ['docs/release-notes.md', 'notes'],
@@ -139,22 +147,33 @@ export default function ReleaseWorkspacePrototype({
         <div className="workspace-history-rows">
           <Graph rows={rows} />
           <ul aria-label="Git 提交图">
-            {rows.map((row) => <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''}>
-              {canSelect.has(row.id) && <input type="checkbox" aria-label={`选择 ${row.subject}`} disabled={busy}
-                checked={selection.includes(row.id)} onChange={(event) => setSelection(event.target.checked
-                  ? [...selection, row.id] : selection.filter((id) => id !== row.id))}
-              />}
-              <button type="button" className="workspace-commit" title={row.subject}
-                aria-current={row.id === active?.id ? 'true' : undefined}
-                onClick={() => { setFocused(row.id); setFileIndex(0); }}>
-                <strong>{row.subject}</strong>
-                <span><code>{row.id.slice(0, 8)}</code>{row.ref && <small>{row.ref}</small>}
-                  {scope?.base === row.id && <small>基准</small>}
-                  {scope?.picks.some(({ id }) => id === row.id) && <small>cherry-pick</small>}
-                  {comparison?.previousPatches.some(({ equivalent }) => equivalent === row.id) && <small>上次已发布</small>}
-                </span>
-              </button>
-            </li>)}
+            {rows.map((row) => {
+              const metadata = commitMetadata.get(row.id);
+              return <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''}>
+                {canSelect.has(row.id) && <input type="checkbox" aria-label={`选择 ${row.subject}`} disabled={busy}
+                  checked={selection.includes(row.id)} onChange={(event) => setSelection(event.target.checked
+                    ? [...selection, row.id] : selection.filter((id) => id !== row.id))}
+                />}
+                <button type="button" className="workspace-commit" title={row.subject}
+                  aria-current={row.id === active?.id ? 'true' : undefined}
+                  onClick={() => { setFocused(row.id); setFileIndex(0); }}>
+                  <span className="workspace-commit-line">
+                    <strong>{row.subject}</strong>
+                    <span className="workspace-commit-badges">
+                      {row.ref && <small className="workspace-commit-badge workspace-ref-badge">{row.ref}</small>}
+                      {scope?.base === row.id && <small className="workspace-commit-badge">基准</small>}
+                      {scope?.picks.some(({ id }) => id === row.id) && <small className="workspace-commit-badge">cherry-pick</small>}
+                      {comparison?.previousPatches.some(({ equivalent }) => equivalent === row.id) && <small className="workspace-commit-badge workspace-released-badge">上次已发布</small>}
+                    </span>
+                  </span>
+                  {metadata && <span className="workspace-commit-meta">
+                    {metadata.author} · <time dateTime={new Date(metadata.timestamp).toISOString()} title={exactTime.format(metadata.timestamp)}>
+                      {relativeTime.format(Math.round((metadata.timestamp - sampleTime) / dayMs), 'day')}
+                    </time>
+                  </span>}
+                </button>
+              </li>;
+            })}
           </ul>
         </div>
       </div>}

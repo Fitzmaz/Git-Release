@@ -38,9 +38,22 @@ main.workspace-prototype-main { width: 100%; padding: 0; }
 .workspace-history-rows .workspace-current, .workspace-files button[aria-current], .workspace-branch-options button[aria-current] { background: var(--pane-selected); }
 .workspace-history-rows input { flex-shrink: 0; accent-color: #286345; margin: 0 2px 0 0; }
 .workspace-commit { border: 0; background: transparent; text-align: left; color: inherit; padding: 2px 0; min-width: 0; flex: 1; }
-.workspace-commit strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.workspace-commit span { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: #526159; }
-.workspace-commit code, .workspace-commit small { font-size: 10px; }
+.workspace-commit strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.workspace-commit-line, .workspace-commit-badges { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.workspace-commit-badges { max-width: 70%; overflow: hidden; }
+.workspace-commit-badge {
+  white-space: nowrap;
+  padding: 1px 4px;
+  border: 1px solid #c7d3cc;
+  border-radius: 4px;
+  color: #394b41;
+  background: #f3f7f4;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.workspace-ref-badge { color: #285579; border-color: #b8d1e3; background: #eef6fb; }
+.workspace-released-badge { color: #316143; border-color: #b9d5c3; background: #edf6ef; }
+.workspace-commit-meta { display: block; margin-top: 2px; color: #526159; font-size: 11px; white-space: nowrap; }
 .workspace-branch-options button, .workspace-files button { display: flex; width: 100%; align-items: center; gap: 8px; text-align: left; border: 0; background: transparent; padding: 9px 12px; color: inherit; font-size: 12px; overflow-wrap: anywhere; }
 .workspace-empty { padding: 12px; font-size: 13px; color: #526159; }
 .workspace-commit-info { grid-column: 2 / 4; grid-row: 1; min-width: 0; border-bottom: 1px solid var(--pane-border); padding: 12px 17px; }
@@ -67,10 +80,10 @@ main.workspace-prototype-main { width: 100%; padding: 0; }
 .workspace-divider { justify-self: end; width: 11px; margin-right: -5px; position: relative; z-index: 2; cursor: col-resize; touch-action: none; }
 .workspace-divider-left { grid-column: 1; grid-row: 1 / 3; }
 .workspace-divider-right { grid-column: 2; grid-row: 2; }
-.workspace-divider:hover::after, .workspace-divider:focus-visible::after {
+.workspace-divider:focus-visible::after {
   content: "";
   position: absolute;
-  inset: 0 5px 0 4px;
+  inset: 0 5px 0 5px;
   background: #589073;
   pointer-events: none;
 }
