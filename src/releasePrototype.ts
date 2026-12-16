@@ -22,7 +22,7 @@ export const sampleComparison: Comparison = {
     ...commits.slice(1).map(({ id, subject }, index) => `-: ------- > ${index + 2}: ${id.slice(0, 8)} ${subject}`),
   ].join('\n'),
 };
-export const sampleRepository = (path: string) => ({ path, previous: [previous], release: null });
+export const sampleRepository = (path: string) => ({ path, previous: [previous, 'release/20261201'], release: null });
 const releases = new Map<string, Release>();
 
 export const prototypeApi: typeof api = {
@@ -30,7 +30,13 @@ export const prototypeApi: typeof api = {
     if (refresh) await new Promise<void>((done) => setTimeout(done, 350));
     return { ...sampleRepository(repo), release: releases.get(repo) ?? null };
   },
-  async compare(repo) {
+  async compare(repo, branch) {
+    if (branch === 'release/20261201') {
+      const older = '8'.padEnd(40, '0');
+      const metadata: Commit = { id: common, subject: 'Update version metadata', parents: [older], author: 'Demo', merge: false };
+      return { ...sampleComparison, common: older, previousOid: older, previousPatches: [],
+        commits: [metadata, ...commits], baselines: [metadata.id, ...sampleComparison.baselines] };
+    }
     if (!/deploy-tools[/\\]?$/.test(repo)) return sampleComparison;
     return {
       ...sampleComparison,

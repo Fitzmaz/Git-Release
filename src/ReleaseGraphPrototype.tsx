@@ -44,9 +44,9 @@ export function deriveScope(comparison: Comparison, selection: string[]): Releas
   };
 }
 
-type Row = CommitSummary & { parents: string[]; ref?: string; previous?: boolean };
+export type GraphRow = CommitSummary & { parents: string[]; ref?: string; previous?: boolean };
 
-function Graph({ rows }: { rows: Row[] }) {
+export function Graph({ rows }: { rows: GraphRow[] }) {
   const width = 18;
   const height = 38;
   let lanes: (string | null)[] = [];
@@ -116,7 +116,7 @@ export default function ReleaseGraphPrototype({ comparison, previous, selection,
 }) {
   const scope = deriveScope(comparison, selection);
   const prior = comparison.previousPatches;
-  const rows: Row[] = [
+  const rows: GraphRow[] = [
     ...comparison.commits.slice().reverse().map((commit) => ({ ...commit, ref: commit.id === comparison.mainOid ? 'origin/main' : undefined })),
     ...prior.slice().reverse().map((commit) => ({ ...commit, previous: true, ref: commit.id === comparison.previousOid ? previous : undefined })),
     { id: comparison.common, subject: '共同祖先', parents: [] },

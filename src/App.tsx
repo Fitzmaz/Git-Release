@@ -3,7 +3,8 @@ import { api as desktopApi, type CommitSummary, type Comparison, type Release, t
 
 import RepositoryToolbarPrototype, { sampleRepositories } from './RepositoryToolbarPrototype';
 import ReleaseGraphPrototype, { RegressionWarning, type ReleaseScope } from './ReleaseGraphPrototype';
-import { prototypeApi, sampleComparison, sampleRepository } from './releasePrototype';
+import ReleaseWorkspacePrototype from './ReleaseWorkspacePrototype';
+import { prototypeApi, sampleRepository } from './releasePrototype';
 
 function defaultBranch() {
   const now = new Date();
@@ -26,8 +27,8 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
 export default function App({ prototype = false }: { prototype?: boolean }) {
   const api = prototype ? prototypeApi : desktopApi;
   const [repo, setRepo] = useState<Repository | null>(() => prototype ? sampleRepository(sampleRepositories[0]) : null);
-  const [previous, setPrevious] = useState(repo?.previous[0] ?? '');
-  const [comparison, setComparison] = useState<Comparison | null>(prototype ? sampleComparison : null);
+  const [previous, setPrevious] = useState('');
+  const [comparison, setComparison] = useState<Comparison | null>(null);
   const [branch, setBranch] = useState(defaultBranch);
   const [graphSelection, setGraphSelection] = useState<string[]>([]);
   const [graphScope, setGraphScope] = useState<ReleaseScope | null>(null);
@@ -70,7 +71,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     setRelease(data.release);
     if (data.path !== repo?.path) setBranch(data.release?.branch ?? defaultBranch());
     const nextPrevious = data.path === repo?.path && data.previous.includes(previous)
-      ? previous : data.previous[0] ?? '';
+      ? previous : prototype ? '' : data.previous[0] ?? '';
     setPrevious(nextPrevious);
     resetComparison(null);
     if (nextPrevious) {
@@ -87,7 +88,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     if (!repo) return;
     setPrevious(next);
     resetComparison(null);
-    void run('正在对比提交', async () => resetComparison(await api.compare(repo.path, next)));
+    if (next) void run('正在对比提交', async () => resetComparison(await api.compare(repo.path, next)));
   }
 
   async function updateRelease(action: () => Promise<Release>) {
@@ -138,14 +139,14 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         removeCurrent={removeCurrent}
         fetchOrigin={async () => { if (repo) await load(repo.path, true); }}
       />
-      <main>
-        <nav aria-label="发版进度" className="steps steps-two">
+      <main className={prototype && !release && !graphScope ? 'workspace-prototype-main' : undefined}>
+        {!prototype && <nav aria-label="发版进度" className="steps steps-two">
           {steps.map((name, index) =>
             <div key={name} className={step === index + 1 ? 'current' : step > index + 1 ? 'done' : ''} aria-current={step === index + 1 ? 'step' : undefined}>
               <span className="step-index">{step > index + 1 ? '✓' : index + 1}</span>{name}
             </div>,
           )}
-        </nav>
+        </nav>}
         <div className="feedback" aria-live="polite">
           {busy && <p className="notice"><span className="spinner" />{busy}…</p>}
           {notice && <p className="notice success">{notice}</p>}
@@ -185,7 +186,13 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           </div>
         </Card>}
 
-        {repo && !release && !graphScope && <>
+        {repo && prototype && !release && !graphScope && <ReleaseWorkspacePrototype
+          branches={repo.previous} previous={previous} comparison={comparison}
+          choosePrevious={choosePrevious} selection={graphSelection} setSelection={setGraphSelection} busy={!!busy}
+          onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }}
+        />}
+
+        {repo && !prototype && !release && !graphScope && <>
           <Card title="对比上次发版" action={comparison && <button className="text-button" onClick={() => setShowDiff(!showDiff)}>{showDiff ? '收起对比' : '查看 range-diff'}</button>}>
             {repo.previous.length ? <div className="compare-controls">
               <label className="previous-release">上次发版<select disabled={!!busy} value={previous} onChange={(event) => choosePrevious(event.target.value)}>{repo.previous.map((ref) => <option key={ref}>{ref}</option>)}</select></label>

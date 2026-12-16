@@ -1,0 +1,158 @@
+import { useRef, useState } from 'react';
+import type { Comparison } from './api';
+import { deriveScope, Graph, RegressionWarning, type GraphRow, type ReleaseScope } from './ReleaseGraphPrototype';
+import { sampleComparison } from './releasePrototype';
+import './release-workspace-prototype.css';
+
+const ancestor = sampleComparison.common;
+const older = [
+  { id: '9000000000000000000000000000000000000000', subject: 'Initialize release configuration', parents: [] },
+  { id: '8000000000000000000000000000000000000000', subject: 'Add health check endpoint', parents: ['9000000000000000000000000000000000000000'] },
+  { id: ancestor, subject: 'Update version metadata', parents: ['8000000000000000000000000000000000000000'] },
+];
+const history = [...older, ...sampleComparison.commits];
+const files = [
+  ['src/release/config.ts', 'config'],
+  ['docs/release-notes.md', 'notes'],
+  ['src/release/verify.ts', 'verify'],
+  ['tests/release.test.ts', 'tests'],
+  ['src/server/webhooks.ts', 'webhooks'],
+  ['src/metrics/deploy.ts', 'metrics'],
+  ['README.md', 'readme'],
+];
+
+function changedFiles(id: string) {
+  const index = history.findIndex((commit) => commit.id === id);
+  return [files[(index + files.length) % files.length], files[(index + 2 + files.length) % files.length]];
+}
+
+type Props = {
+  branches: string[];
+  previous: string;
+  comparison: Comparison | null;
+  choosePrevious: (branch: string) => void;
+  selection: string[];
+  setSelection: (selection: string[]) => void;
+  onNext: (scope: ReleaseScope) => void;
+  busy: boolean;
+};
+
+export default function ReleaseWorkspacePrototype({
+  branches, previous, comparison, choosePrevious, selection, setSelection, onNext, busy,
+}: Props) {
+  const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [fileIndex, setFileIndex] = useState(0);
+  const branchField = useRef<HTMLInputElement>(null);
+  const options = branches.filter((branch) => branch.toLowerCase().includes(search.trim().toLowerCase()));
+  const rows: GraphRow[] = (comparison ? [
+    history.find((commit) => commit.id === comparison.common) ?? { id: comparison.common, subject: '共同祖先', parents: [] },
+    ...comparison.commits,
+  ] : history).slice().reverse().map((commit, index, all) => ({
+    ...commit,
+    parents: commit.parents.filter((parent) => all.some((row) => row.id === parent)),
+    ref: index === 0 ? 'origin/main' : undefined,
+  }));
+  const active = rows.find(({ id }) => id === focused) ?? rows[0];
+  const changed = active ? changedFiles(active.id) : [];
+  const file = changed[fileIndex] ?? changed[0];
+  const scope = comparison && deriveScope(comparison, selection);
+  const blockedMerge = scope && scope.picks.some(({ merge }) => merge);
+  const canSelect = new Set(comparison?.commits.map(({ id }) => id));
+
+  function selectBranch(branch: string) {
+    setExpanded(false);
+    setSearch('');
+    setFileIndex(0);
+    branchField.current?.blur();
+    choosePrevious(branch);
+  }
+
+  return <section className="release-workspace-prototype" aria-label="选择发布范围">
+    <aside className="workspace-history" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+    }}>
+      <div className="workspace-branch-field">
+        <input ref={branchField} aria-label="上次发版分支" placeholder="选择上次发版分支"
+          value={expanded ? search : previous}
+          aria-expanded={expanded} aria-controls="workspace-branch-options"
+          onFocus={() => { setSearch(''); setExpanded(true); }}
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') branchField.current?.blur();
+            if (event.key === 'Enter' && options[0]) selectBranch(options[0]);
+          }}
+        />
+        {previous && <button type="button" aria-label="清除上次发版分支" onMouseDown={(event) => event.preventDefault()} onClick={() => selectBranch('')}>×</button>}
+        {!previous && <span aria-hidden="true">⌄</span>}
+      </div>
+      {expanded ? <ul id="workspace-branch-options" className="workspace-branch-options">
+        {options.map((branch) => <li key={branch}>
+          <button type="button" aria-current={branch === previous ? 'true' : undefined}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => selectBranch(branch)}>{branch}</button>
+        </li>)}
+        {!options.length && <li className="workspace-empty">没有匹配的发版分支</li>}
+      </ul> : <div className="workspace-history-scroll">
+        <div className="workspace-history-rows">
+          <Graph rows={rows} />
+          <ul aria-label="Git 提交图">
+            {rows.map((row) => <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''}>
+              {canSelect.has(row.id) && <input type="checkbox" aria-label={`选择 ${row.subject}`} disabled={busy}
+                checked={selection.includes(row.id)} onChange={(event) => setSelection(event.target.checked
+                  ? [...selection, row.id] : selection.filter((id) => id !== row.id))}
+              />}
+              <button type="button" className="workspace-commit" title={row.subject}
+                aria-current={row.id === active?.id ? 'true' : undefined}
+                onClick={() => { setFocused(row.id); setFileIndex(0); }}>
+                <strong>{row.subject}</strong>
+                <span><code>{row.id.slice(0, 8)}</code>{row.ref && <small>{row.ref}</small>}
+                  {scope?.base === row.id && <small>基准</small>}
+                  {scope?.picks.some(({ id }) => id === row.id) && <small>cherry-pick</small>}
+                  {comparison?.previousPatches.some(({ equivalent }) => equivalent === row.id) && <small>上次已发布</small>}
+                </span>
+              </button>
+            </li>)}
+          </ul>
+        </div>
+      </div>}
+    </aside>
+    <header className="workspace-commit-info">
+      {active && <>
+        <h2>{active.subject}</h2>
+        <span>Demo · <code>{active.id.slice(0, 8)}</code></span>
+      </>}
+    </header>
+    <aside className="workspace-files">
+      <div className="workspace-pane-title">{changed.length} 个改动文件</div>
+      <ul>
+        {changed.map(([filename], index) => <li key={filename}>
+          <button type="button" title={filename} aria-current={index === fileIndex ? 'true' : undefined}
+            onClick={() => setFileIndex(index)}><span aria-hidden="true" />{filename}</button>
+        </li>)}
+      </ul>
+    </aside>
+    <div className="workspace-diff">
+      {file && <>
+        <div className="workspace-pane-title" title={file[0]}>{file[0]}</div>
+        <div className="workspace-diff-hunk">@@ -1,3 +1,3 @@</div>
+        <pre><span className="workspace-diff-context">{'  // '}{active.subject}</span>{'\n'}
+          <span className="workspace-diff-removed">{`- ${file[1]}: "previous"`}</span>{'\n'}
+          <span className="workspace-diff-added">{`+ ${file[1]}: "updated"`}</span>
+        </pre>
+      </>}
+    </div>
+    {scope && <footer className="workspace-release-footer">
+      <RegressionWarning entries={scope.missing} />
+      {blockedMerge && <p className="notice error" role="alert">合并提交需要随基准带入。请勾选它的全部祖先提交，或取消选择该合并提交。</p>}
+      <div className="prototype-scope-footer">
+        <div aria-live="polite">
+          <strong>{selection.length ? scope.mode.kind === 'full' ? '全量发布' : '部分发布' : '请选择提交'}</strong>
+          {selection.length > 0 && <span className="muted small">基准 <code>{scope.base.slice(0, 8)}</code> · {scope.picks.length} 条 cherry-pick</span>}
+        </div>
+        <button className="button primary" disabled={busy || !selection.length || !!blockedMerge}
+          onClick={() => onNext(scope)}>下一步：创建与推送</button>
+      </div>
+    </footer>}
+  </section>;
+}
