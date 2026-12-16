@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { api as desktopApi, type CommitSummary, type Comparison, type Release, type Repository } from './api';
 
 import RepositoryToolbarPrototype, { sampleRepositories } from './RepositoryToolbarPrototype';
@@ -31,6 +31,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [branch, setBranch] = useState(defaultBranch);
   const [graphSelection, setGraphSelection] = useState<string[]>([]);
+  const [workspaceWidths, setWorkspaceWidths] = useState<{ left: number; middle: number }>();
   const [graphScope, setGraphScope] = useState<ReleaseScope | null>(null);
   const [acceptedRegression, setAcceptedRegression] = useState(false);
   const [release, setRelease] = useState<Release | null>(null);
@@ -120,6 +121,11 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   const active = release && release.status !== 'pushed';
   const steps = ['选择发布范围', '创建与推送'];
   const step = release || graphScope ? 2 : 1;
+  const showWorkspace = prototype && !!repo && !release && !graphScope;
+  const workspaceStyle = workspaceWidths && {
+    '--workspace-left-size': `${workspaceWidths.left}px`,
+    '--workspace-middle-size': `${workspaceWidths.middle}px`,
+  } as CSSProperties;
 
   function removeCurrent(path: string) {
     if (repo?.path !== path) return;
@@ -130,7 +136,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   }
 
   return (
-    <div className="shell">
+    <div className={showWorkspace ? 'shell shell-release-workspace' : 'shell'} style={showWorkspace ? workspaceStyle : undefined}>
       <RepositoryToolbarPrototype
         prototype={prototype}
         current={repo?.path ?? ''}
@@ -189,6 +195,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         {repo && prototype && !release && !graphScope && <ReleaseWorkspacePrototype
           branches={repo.previous} previous={previous} comparison={comparison}
           choosePrevious={choosePrevious} selection={graphSelection} setSelection={setGraphSelection} busy={!!busy}
+          setWidths={setWorkspaceWidths}
           onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }}
         />}
 

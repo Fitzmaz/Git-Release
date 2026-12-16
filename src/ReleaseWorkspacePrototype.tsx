@@ -33,18 +33,24 @@ type Props = {
   choosePrevious: (branch: string) => void;
   selection: string[];
   setSelection: (selection: string[]) => void;
+  setWidths: (widths: { left: number; middle: number }) => void;
   onNext: (scope: ReleaseScope) => void;
   busy: boolean;
 };
 
 export default function ReleaseWorkspacePrototype({
-  branches, previous, comparison, choosePrevious, selection, setSelection, onNext, busy,
+  branches, previous, comparison, choosePrevious, selection, setSelection, setWidths, onNext, busy,
 }: Props) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const [fileIndex, setFileIndex] = useState(0);
   const branchField = useRef<HTMLInputElement>(null);
+  const workspace = useRef<HTMLElement>(null);
+  const leftPane = useRef<HTMLElement>(null);
+  const middlePane = useRef<HTMLElement>(null);
+  const drag = useRef<{ x: number; left: number; middle: number; total: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
   const options = branches.filter((branch) => branch.toLowerCase().includes(search.trim().toLowerCase()));
   const rows: GraphRow[] = (comparison ? [
     history.find((commit) => commit.id === comparison.common) ?? { id: comparison.common, subject: '共同祖先', parents: [] },
@@ -69,8 +75,44 @@ export default function ReleaseWorkspacePrototype({
     choosePrevious(branch);
   }
 
-  return <section className="release-workspace-prototype" aria-label="选择发布范围">
-    <aside className="workspace-history" onBlur={(event) => {
+  function resize(side: 'left' | 'right', delta: number, start: { left: number; middle: number; total: number }) {
+    if (side === 'left') {
+      const split = start.left + start.middle;
+      const left = Math.max(220, Math.min(split - 150, start.left + delta));
+      setWidths({ left, middle: split - left });
+    } else {
+      const middle = Math.max(150, Math.min(start.total - start.left - 220, start.middle + delta));
+      setWidths({ left: start.left, middle });
+    }
+  }
+
+  function divider(side: 'left' | 'right') {
+    function measure() {
+      return { left: leftPane.current!.offsetWidth, middle: middlePane.current!.offsetWidth, total: workspace.current!.clientWidth };
+    }
+    return <div className={`workspace-divider workspace-divider-${side}`} role="separator" aria-orientation="vertical"
+      aria-label={side === 'left' ? '调整提交列表与文件列表宽度' : '调整文件列表与差异宽度'} tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, ...measure() };
+        setResizing(true);
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (start && event.currentTarget.hasPointerCapture(event.pointerId)) resize(side, event.clientX - start.x, start);
+      }}
+      onLostPointerCapture={() => { drag.current = null; setResizing(false); }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        resize(side, event.key === 'ArrowLeft' ? -12 : 12, measure());
+      }} />;
+  }
+
+  return <section ref={workspace} className={`release-workspace-prototype${resizing ? ' workspace-resizing' : ''}`} aria-label="选择发布范围">
+    <aside ref={leftPane} className="workspace-history" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
     }}>
       <div className="workspace-branch-field">
@@ -123,7 +165,7 @@ export default function ReleaseWorkspacePrototype({
         <span>Demo · <code>{active.id.slice(0, 8)}</code></span>
       </>}
     </header>
-    <aside className="workspace-files">
+    <aside ref={middlePane} className="workspace-files">
       <div className="workspace-pane-title">{changed.length} 个改动文件</div>
       <ul>
         {changed.map(([filename], index) => <li key={filename}>
@@ -142,6 +184,8 @@ export default function ReleaseWorkspacePrototype({
         </pre>
       </>}
     </div>
+    {divider('left')}
+    {divider('right')}
     {scope && <footer className="workspace-release-footer">
       <RegressionWarning entries={scope.missing} />
       {blockedMerge && <p className="notice error" role="alert">合并提交需要随基准带入。请勾选它的全部祖先提交，或取消选择该合并提交。</p>}
