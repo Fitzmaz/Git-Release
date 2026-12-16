@@ -104,7 +104,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     }
   }
 
-  async function copyBranch(value: string) {
+  async function copyText(value: string, message: string) {
     const field = document.createElement('textarea');
     field.value = value;
     field.setAttribute('readonly', '');
@@ -114,8 +114,8 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     field.select();
     const copied = document.execCommand('copy');
     field.remove();
-    if (!copied) throw new Error('复制失败，请选中分支名手动复制。');
-    setNotice('已复制分支名');
+    if (!copied) throw new Error('复制失败。');
+    setNotice(message);
   }
 
   const active = release && release.status !== 'pushed';
@@ -170,7 +170,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           <div className="pushed">
             <span className="ok-icon" aria-hidden="true">✓</span>
             <div><p>分支已推送到 origin，可在 Jenkins 中选择该分支。</p><code>{release.branch}</code></div>
-            <button className="button primary" onClick={() => void run('正在复制', () => copyBranch(release.branch))}>复制分支名</button>
+            <button className="button primary" onClick={() => void run('正在复制', () => copyText(release.branch, '已复制分支名'))}>复制分支名</button>
           </div>
         </Card>}
 
@@ -196,6 +196,9 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           branches={repo.previous} previous={previous} comparison={comparison}
           choosePrevious={choosePrevious} selection={graphSelection} setSelection={setGraphSelection} busy={!!busy}
           setWidths={setWorkspaceWidths}
+          repoPath={repo.path}
+          onCopy={(value, message) => void run('正在复制', () => copyText(value, message))}
+          onReveal={(path) => setNotice(`Finder 定位预览 · ${path}`)}
           onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }}
         />}
 

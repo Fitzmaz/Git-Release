@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Comparison } from './api';
 import { deriveScope, Graph, RegressionWarning, type GraphRow, type ReleaseScope } from './ReleaseGraphPrototype';
 import { sampleComparison } from './releasePrototype';
@@ -49,10 +49,16 @@ type Props = {
   setWidths: (widths: { left: number; middle: number }) => void;
   onNext: (scope: ReleaseScope) => void;
   busy: boolean;
+  repoPath: string;
+  onCopy: (value: string, message: string) => void;
+  onReveal: (path: string) => void;
 };
+
+type Menu = { kind: 'file' | 'commit'; value: string; x: number; y: number; trigger: HTMLElement | null };
 
 export default function ReleaseWorkspacePrototype({
   branches, previous, comparison, choosePrevious, selection, setSelection, setWidths, onNext, busy,
+  repoPath, onCopy, onReveal,
 }: Props) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -64,6 +70,8 @@ export default function ReleaseWorkspacePrototype({
   const middlePane = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; left: number; middle: number; total: number } | null>(null);
   const [resizing, setResizing] = useState(false);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
   const options = branches.filter((branch) => branch.toLowerCase().includes(search.trim().toLowerCase()));
   const rows: GraphRow[] = (comparison ? [
     history.find((commit) => commit.id === comparison.common) ?? { id: comparison.common, subject: '共同祖先', parents: [] },
@@ -79,6 +87,44 @@ export default function ReleaseWorkspacePrototype({
   const scope = comparison && deriveScope(comparison, selection);
   const blockedMerge = scope && scope.picks.some(({ merge }) => merge);
   const canSelect = new Set(comparison?.commits.map(({ id }) => id));
+
+  useEffect(() => {
+    if (!menu) return;
+    function outside(event: PointerEvent) {
+      if (!menuBox.current?.contains(event.target as Node)) setMenu(null);
+    }
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [menu]);
+
+  function contextMenu(kind: Menu['kind'], value: string) {
+    function open(x: number, y: number, trigger: HTMLElement | null) {
+      setMenu({ kind, value, trigger, x: Math.max(0, Math.min(x, innerWidth - 195)), y: Math.max(0, Math.min(y, innerHeight - 125)) });
+    }
+    return {
+      onContextMenu(event: React.MouseEvent<HTMLLIElement>) {
+        event.preventDefault();
+        open(event.clientX, event.clientY, event.currentTarget.querySelector('button'));
+      },
+      onKeyDown(event: React.KeyboardEvent<HTMLLIElement>) {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        open(rect.left, rect.bottom, event.currentTarget.querySelector('button'));
+      },
+    };
+  }
+
+  function finishMenu(action?: () => void) {
+    menu?.trigger?.focus();
+    setMenu(null);
+    action?.();
+  }
+
+  function absolutePath(relativePath: string) {
+    const separator = repoPath.includes('\\') && !repoPath.includes('/') ? '\\' : '/';
+    return `${repoPath.replace(/[/\\]+$/, '')}${separator}${relativePath.split('/').join(separator)}`;
+  }
 
   function selectBranch(branch: string) {
     setExpanded(false);
@@ -156,7 +202,7 @@ export default function ReleaseWorkspacePrototype({
           <ul aria-label="Git 提交图">
             {rows.map((row) => {
               const metadata = commitMetadata.get(row.id);
-              return <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''}>
+              return <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''} {...contextMenu('commit', row.id)}>
                 {canSelect.has(row.id) && <input type="checkbox" aria-label={`选择 ${row.subject}`} disabled={busy}
                   checked={selection.includes(row.id)} onChange={(event) => setSelection(event.target.checked
                     ? [...selection, row.id] : selection.filter((id) => id !== row.id))}
@@ -194,7 +240,7 @@ export default function ReleaseWorkspacePrototype({
     <aside ref={middlePane} className="workspace-files">
       <div className="workspace-pane-title">{changed.length} 个改动文件</div>
       <ul>
-        {changed.map((change, index) => <li key={change.path}>
+        {changed.map((change, index) => <li key={change.path} {...contextMenu('file', change.path)}>
           <button type="button" title={change.path} aria-current={index === fileIndex ? 'true' : undefined}
             onClick={() => setFileIndex(index)}>
             <span className="workspace-filename">{change.path}</span>
@@ -218,6 +264,25 @@ export default function ReleaseWorkspacePrototype({
     </div>
     {divider('left')}
     {divider('right')}
+    {menu && <div className="repository-context-menu" role="menu" ref={menuBox}
+      aria-label={menu.kind === 'file' ? '文件菜单' : '提交菜单'} style={{ left: menu.x, top: menu.y }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          finishMenu();
+        }
+      }}>
+      {menu.kind === 'file' ? <>
+        <div role="group">
+          <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onReveal(absolutePath(menu.value)))}>Reveal in Finder</button>
+        </div>
+        <div role="separator" />
+        <div role="group">
+          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(absolutePath(menu.value), '已复制文件路径'))}>Copy File Path</button>
+          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(menu.value, '已复制相对路径'))}>Copy Relative File Path</button>
+        </div>
+      </> : <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onCopy(menu.value, '已复制 SHA'))}>Copy SHA</button>}
+    </div>}
     {scope && <footer className="workspace-release-footer">
       <RegressionWarning entries={scope.missing} />
       {blockedMerge && <p className="notice error" role="alert">合并提交需要随基准带入。请勾选它的全部祖先提交，或取消选择该合并提交。</p>}
