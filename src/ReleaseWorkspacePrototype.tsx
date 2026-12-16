@@ -20,18 +20,23 @@ const commitMetadata = new Map(history.map(({ id }, index) => [id, {
   timestamp: sampleTime - [63, 49, 34, 19, 13, 6, 1][index] * dayMs,
 }]));
 const files = [
-  ['src/release/config.ts', 'config'],
-  ['docs/release-notes.md', 'notes'],
-  ['src/release/verify.ts', 'verify'],
-  ['tests/release.test.ts', 'tests'],
-  ['src/server/webhooks.ts', 'webhooks'],
-  ['src/metrics/deploy.ts', 'metrics'],
-  ['README.md', 'readme'],
-];
+  { path: 'src/release/config.ts', key: 'config', status: 'modified' },
+  { path: 'docs/releases/2026/december/release-notes.md', key: 'notes', status: 'added' },
+  { path: 'src/release/legacy-verification.ts', key: 'verify', status: 'deleted' },
+  { path: 'tests/release.test.ts', key: 'tests', status: 'modified' },
+  { path: 'src/server/webhooks.ts', key: 'webhooks', status: 'modified' },
+  { path: 'src/metrics/deploy.ts', key: 'metrics', status: 'added' },
+  { path: 'README.md', key: 'readme', status: 'modified' },
+] as const;
+const fileStatuses = {
+  added: { icon: '+', label: '新增' },
+  deleted: { icon: '−', label: '删除' },
+  modified: { icon: '±', label: '修改' },
+};
 
 function changedFiles(id: string) {
   const index = history.findIndex((commit) => commit.id === id);
-  return [files[(index + files.length) % files.length], files[(index + 2 + files.length) % files.length]];
+  return [0, 2, 3].map((offset) => files[(index + offset + files.length) % files.length]);
 }
 
 type Props = {
@@ -85,9 +90,8 @@ export default function ReleaseWorkspacePrototype({
 
   function resize(side: 'left' | 'right', delta: number, start: { left: number; middle: number; total: number }) {
     if (side === 'left') {
-      const split = start.left + start.middle;
-      const left = Math.max(220, Math.min(split - 150, start.left + delta));
-      setWidths({ left, middle: split - left });
+      const left = Math.max(220, Math.min(start.total - start.middle - 220, start.left + delta));
+      setWidths({ left, middle: start.middle });
     } else {
       const middle = Math.max(150, Math.min(start.total - start.left - 220, start.middle + delta));
       setWidths({ left: start.left, middle });
@@ -96,7 +100,11 @@ export default function ReleaseWorkspacePrototype({
 
   function divider(side: 'left' | 'right') {
     function measure() {
-      return { left: leftPane.current!.offsetWidth, middle: middlePane.current!.offsetWidth, total: workspace.current!.clientWidth };
+      return {
+        left: leftPane.current!.getBoundingClientRect().width,
+        middle: middlePane.current!.getBoundingClientRect().width,
+        total: workspace.current!.getBoundingClientRect().width,
+      };
     }
     return <div className={`workspace-divider workspace-divider-${side}`} role="separator" aria-orientation="vertical"
       aria-label={side === 'left' ? '调整提交列表与文件列表宽度' : '调整文件列表与差异宽度'} tabIndex={0}
@@ -187,19 +195,25 @@ export default function ReleaseWorkspacePrototype({
     <aside ref={middlePane} className="workspace-files">
       <div className="workspace-pane-title">{changed.length} 个改动文件</div>
       <ul>
-        {changed.map(([filename], index) => <li key={filename}>
-          <button type="button" title={filename} aria-current={index === fileIndex ? 'true' : undefined}
-            onClick={() => setFileIndex(index)}><span aria-hidden="true" />{filename}</button>
+        {changed.map((change, index) => <li key={change.path}>
+          <button type="button" title={change.path} aria-current={index === fileIndex ? 'true' : undefined}
+            onClick={() => setFileIndex(index)}>
+            <span className="workspace-filename">{change.path}</span>
+            <span className={`workspace-file-status workspace-file-${change.status}`} role="img"
+              aria-label={fileStatuses[change.status].label} title={fileStatuses[change.status].label}>
+              {fileStatuses[change.status].icon}
+            </span>
+          </button>
         </li>)}
       </ul>
     </aside>
     <div className="workspace-diff">
       {file && <>
-        <div className="workspace-pane-title" title={file[0]}>{file[0]}</div>
-        <div className="workspace-diff-hunk">@@ -1,3 +1,3 @@</div>
-        <pre><span className="workspace-diff-context">{'  // '}{active.subject}</span>{'\n'}
-          <span className="workspace-diff-removed">{`- ${file[1]}: "previous"`}</span>{'\n'}
-          <span className="workspace-diff-added">{`+ ${file[1]}: "updated"`}</span>
+        <div className="workspace-pane-title" title={file.path}>{file.path}</div>
+        <div className="workspace-diff-hunk">{file.status === 'added' ? '@@ -0,0 +1 @@' : file.status === 'deleted' ? '@@ -1 +0,0 @@' : '@@ -1 +1 @@'}</div>
+        <pre>
+          {file.status !== 'added' && <span className="workspace-diff-removed">{`- ${file.key}: "previous"`}</span>}
+          {file.status !== 'deleted' && <span className="workspace-diff-added">{`+ ${file.key}: "updated"`}</span>}
         </pre>
       </>}
     </div>
