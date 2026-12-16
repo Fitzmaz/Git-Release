@@ -20,8 +20,14 @@ function CommitList({ rows }: { rows: CommitSummary[] }) {
   )}</ul>;
 }
 
-function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return <section className="card"><div className="card-heading"><h2>{title}</h2>{action}</div>{children}</section>;
+function ReleasePage({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
+  return <section className="release-page" aria-labelledby="release-page-title">
+    <div className="release-page-content">
+      <h2 id="release-page-title">{title}</h2>
+      {children}
+    </div>
+    <footer className="release-page-footer actions">{actions}</footer>
+  </section>;
 }
 
 export default function App({ prototype = false }: { prototype?: boolean }) {
@@ -102,7 +108,8 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     }
   }
 
-  async function copyText(value: string, message: string) {
+  function copyText(value: string) {
+    const active = document.activeElement;
     const field = document.createElement('textarea');
     field.value = value;
     field.setAttribute('readonly', '');
@@ -110,14 +117,19 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     field.style.opacity = '0';
     document.body.appendChild(field);
     field.select();
-    const copied = document.execCommand('copy');
-    field.remove();
-    if (!copied) throw new Error('复制失败。');
-    setNotice(message);
+    try {
+      if (!document.execCommand('copy')) setError('复制失败。');
+    } catch {
+      setError('复制失败。');
+    } finally {
+      field.remove();
+      if (active instanceof HTMLElement) active.focus();
+    }
   }
 
   const active = release && release.status !== 'pushed';
   const showWorkspace = !!repo && !release && !graphScope;
+  const showReleasePage = !!repo && (!!release || !!graphScope);
   const workspaceStyle = workspaceWidths && {
     '--workspace-left-size': `${workspaceWidths.left}px`,
     '--workspace-middle-size': `${workspaceWidths.middle}px`,
@@ -132,7 +144,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   }
 
   return (
-    <div className={showWorkspace ? 'shell shell-release-workspace' : 'shell'} style={showWorkspace ? workspaceStyle : undefined}>
+    <div className={showWorkspace ? 'shell shell-release-workspace' : showReleasePage ? 'shell shell-release-page' : 'shell'} style={showWorkspace ? workspaceStyle : undefined}>
       <RepositoryToolbarPrototype
         prototype={prototype}
         current={repo?.path ?? ''}
@@ -141,7 +153,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         removeCurrent={removeCurrent}
         fetchOrigin={async () => { if (repo) await load(repo.path, true); }}
       />
-      <main className={showWorkspace ? 'workspace-prototype-main' : undefined}>
+      <main className={showWorkspace ? 'workspace-prototype-main' : showReleasePage ? 'release-page-main' : undefined}>
         <div className="feedback" aria-live="polite">
           {busy && <p className="notice"><span className="spinner" />{busy}…</p>}
           {notice && <p className="notice success">{notice}</p>}
@@ -153,17 +165,23 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           <p>从顶部的 Current repository 选择仓库，或通过 Add 添加。</p>
         </section>}
 
-        {repo && release?.status === 'pushed' && <Card title="推送成功" action={<button className="button secondary" onClick={() => {
-          setRelease(null); setGraphSelection([]); setGraphScope(null); setBranch(defaultBranch());
-        }}>开始新发版</button>}>
-          <div className="pushed">
-            <span className="ok-icon" aria-hidden="true">✓</span>
-            <div><p>分支已推送到 origin，可在 Jenkins 中选择该分支。</p><code>{release.branch}</code></div>
-            <button className="button primary" onClick={() => void run('正在复制', () => copyText(release.branch, '已复制分支名'))}>复制分支名</button>
-          </div>
-        </Card>}
+        {repo && release?.status === 'pushed' && <ReleasePage title="推送成功" actions={<>
+          <button className="button secondary" onClick={() => {
+            setRelease(null); setGraphSelection([]); setGraphScope(null); setBranch(defaultBranch());
+          }}>开始新发版</button>
+          <button className="button primary" onClick={() => copyText(release.branch)}>复制分支名</button>
+        </>}>
+          <p>分支已推送到 origin，可在 Jenkins 中选择该分支。</p>
+          <p className="release-page-branch"><code>{release.branch}</code></p>
+        </ReleasePage>}
 
-        {repo && active && <Card title={release.status === 'conflict' ? '处理 cherry-pick' : '检查发版分支'}>
+        {repo && active && <ReleasePage title={release.status === 'conflict' ? '处理 cherry-pick' : '检查发版分支'} actions={<>
+          <button className="button secondary" disabled={!!busy} onClick={() => void run('正在打开工作目录', () => api.openWorktree(repo.path))}>打开工作目录</button>
+          <button className="button secondary" disabled={!!busy} onClick={() => setConfirmAbort(true)}>中止发版</button>
+          {release.status === 'conflict' && !release.can_skip && <button className="button primary" disabled={!!busy} onClick={() => setConfirmContinue(true)}>继续 cherry-pick</button>}
+          {release.can_skip && <button className="button primary" disabled={!!busy} onClick={() => void run('正在跳过空提交', () => updateRelease(() => api.skip(repo.path)))}>跳过空提交</button>}
+          {(release.status === 'ready' || release.status === 'pushing') && <button className="button primary" disabled={!!busy} onClick={() => void run('正在推送分支', () => updateRelease(() => api.push(repo.path)))}>推送到 origin <span aria-hidden="true">↗</span></button>}
+        </>}>
           <div className="release-summary"><code>{release.branch}</code><p className="muted small">{release.commits.length} 条提交</p></div>
           {release.diagnostic && <pre className="diagnostic">{release.diagnostic}</pre>}
           {release.status === 'conflict' && !release.can_skip && <>
@@ -172,21 +190,14 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           </>}
           {release.can_skip && <p>当前提交应用后没有改动。可跳过它并继续处理后续提交。</p>}
           <CommitList rows={release.commits} />
-          <div className="actions group">
-            <button className="button secondary" disabled={!!busy} onClick={() => void run('正在打开工作目录', () => api.openWorktree(repo.path))}>打开工作目录</button>
-            <button className="button secondary" disabled={!!busy} onClick={() => setConfirmAbort(true)}>中止发版</button>
-            {release.status === 'conflict' && !release.can_skip && <button className="button primary" disabled={!!busy} onClick={() => setConfirmContinue(true)}>继续 cherry-pick</button>}
-            {release.can_skip && <button className="button primary" disabled={!!busy} onClick={() => void run('正在跳过空提交', () => updateRelease(() => api.skip(repo.path)))}>跳过空提交</button>}
-            {(release.status === 'ready' || release.status === 'pushing') && <button className="button primary" disabled={!!busy} onClick={() => void run('正在推送分支', () => updateRelease(() => api.push(repo.path)))}>推送到 origin <span aria-hidden="true">↗</span></button>}
-          </div>
-        </Card>}
+        </ReleasePage>}
 
         {repo && showWorkspace && <ReleaseWorkspace key={repo.path}
           branches={repo.previous} previous={previous} comparison={comparison}
           choosePrevious={choosePrevious} selection={graphSelection} setSelection={setGraphSelection} busy={!!busy}
           setWidths={setWorkspaceWidths}
           repoPath={repo.path} revision={historyRevision} source={api}
-          onCopy={(value, message) => void run('正在复制', () => copyText(value, message))}
+          onCopy={copyText}
           onReveal={(file) => {
             if (prototype) setNotice(`Finder 定位预览 · ${repo.path}/${file}`);
             else void run('正在打开文件位置', () => api.revealFile(repo.path, file));
@@ -194,7 +205,16 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }}
         />}
 
-        {repo && comparison && graphScope && !release && <Card title="创建与推送">
+        {repo && comparison && graphScope && !release && <ReleasePage title="创建与推送" actions={<>
+            <button className="button secondary" disabled={!!busy} onClick={() => setGraphScope(null)}>返回选择发布范围</button>
+            <button className="button primary" disabled={!!busy || !branch.trim() || (graphScope.missing.length > 0 && !acceptedRegression)}
+              onClick={() => void run('正在创建发版分支', () => updateRelease(async () => {
+                const plan = await api.preview(repo.path, {
+                  previous: comparison.previousOid, main: comparison.mainOid, branch: branch.trim(), mode: graphScope.mode,
+                });
+                return api.create(repo.path, plan.request);
+              }))}>创建发版分支</button>
+        </>}>
           <label className="branch-label">新发版分支<input disabled={!!busy} value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
           <h3>{graphScope.mode.kind === 'full' ? '全量发布' : '部分发布'} · 基准 <code>{graphScope.base.slice(0, 8)}</code></h3>
           <CommitList rows={graphScope.included} />
@@ -209,17 +229,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
               我已确认这些上次发布的变更可能回退
             </label>
           </>}
-          <div className="actions group">
-            <button className="button secondary" disabled={!!busy} onClick={() => setGraphScope(null)}>返回选择发布范围</button>
-            <button className="button primary" disabled={!!busy || !branch.trim() || (graphScope.missing.length > 0 && !acceptedRegression)}
-              onClick={() => void run('正在创建发版分支', () => updateRelease(async () => {
-                const plan = await api.preview(repo.path, {
-                  previous: comparison.previousOid, main: comparison.mainOid, branch: branch.trim(), mode: graphScope.mode,
-                });
-                return api.create(repo.path, plan.request);
-              }))}>创建发版分支</button>
-          </div>
-        </Card>}
+        </ReleasePage>}
       </main>
 
       {(confirmAbort || confirmContinue) && repo && release && <div className="overlay">

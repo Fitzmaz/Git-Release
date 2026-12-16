@@ -33,7 +33,7 @@ type Props = {
   repoPath: string;
   revision: number;
   source: Pick<typeof api, 'history' | 'files' | 'diff'>;
-  onCopy: (value: string, message: string) => void;
+  onCopy: (value: string) => void;
   onReveal: (path: string) => void;
 };
 
@@ -329,10 +329,10 @@ export default function ReleaseWorkspace({
         </div>
         <div role="separator" />
         <div role="group">
-          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(absolutePath(menu.value), '已复制文件路径'))}>Copy File Path</button>
-          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(menu.value, '已复制相对路径'))}>Copy Relative File Path</button>
+          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(absolutePath(menu.value)))}>Copy File Path</button>
+          <button type="button" role="menuitem" onClick={() => finishMenu(() => onCopy(menu.value))}>Copy Relative File Path</button>
         </div>
-      </> : <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onCopy(menu.value, '已复制 SHA'))}>Copy SHA</button>}
+      </> : <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onCopy(menu.value))}>Copy SHA</button>}
     </div>}
     {scope && <footer className="workspace-release-footer">
       <RegressionWarning entries={scope.missing} />

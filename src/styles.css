@@ -146,3 +146,34 @@ input:not([type=checkbox]), select, .target code {
 .dialog.detail { width: min(900px, 100%); }
 .dialog.detail .patch { max-height: 63vh; }
 .dialog p { margin-top: 7px; }
+
+.shell-release-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.release-page-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: #fff;
+}
+.release-page-main > .feedback:not(:empty) { padding: 8px 14px 0; }
+.release-page {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.release-page-content { padding: 20px 24px; overflow: auto; }
+.release-page-content h2 { margin-bottom: 16px; }
+.release-page-branch { margin-top: 10px; }
+.release-page-footer {
+  justify-content: flex-end;
+  padding: 8px 14px;
+  border-top: 1px solid #dce2de;
+  background: #fff;
+}
