@@ -188,7 +188,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         {repo && !release && !graphScope && <>
           <Card title="对比上次发版" action={comparison && <button className="text-button" onClick={() => setShowDiff(!showDiff)}>{showDiff ? '收起对比' : '查看 range-diff'}</button>}>
             {repo.previous.length ? <div className="compare-controls">
-              <label>上次发版<select disabled={!!busy} value={previous} onChange={(event) => choosePrevious(event.target.value)}>{repo.previous.map((ref) => <option key={ref}>{ref}</option>)}</select></label>
+              <label className="previous-release">上次发版<select disabled={!!busy} value={previous} onChange={(event) => choosePrevious(event.target.value)}>{repo.previous.map((ref) => <option key={ref}>{ref}</option>)}</select></label>
               <span className="compare-arrow" aria-hidden="true">→</span>
               <div className="target"><span>目标分支</span><code>origin/main</code></div>
               {comparison && <span className="count">{comparison.commits.length} 条提交</span>}
