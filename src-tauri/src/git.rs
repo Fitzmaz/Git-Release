@@ -11,10 +11,12 @@ const MAIN: &str = "refs/remotes/origin/main";
 const RELEASE_PREFIX: &str = "refs/remotes/origin/release/";
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Commit {
     pub id: String,
     pub subject: String,
     pub author: String,
+    pub authored_at: String,
     pub merge: bool,
     pub parents: Vec<String>,
 }
@@ -33,10 +35,25 @@ pub struct Comparison {
     pub previous_oid: String,
     pub main_oid: String,
     pub common: String,
+    pub common_commit: Commit,
     pub commits: Vec<Commit>,
     pub baselines: Vec<String>,
     pub range_diff: String,
     pub previous_patches: Vec<PreviousPatch>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
+    pub tip: String,
+    pub commits: Vec<Commit>,
+    pub has_more: bool,
+}
+
+#[derive(Serialize)]
+pub struct ChangedFile {
+    pub path: String,
+    pub status: &'static str,
 }
 
 #[derive(Serialize)]
@@ -205,7 +222,7 @@ fn commits(repo: &Path, args: &[&str]) -> Result<Vec<Commit>> {
     let mut command = vec![
         "log",
         "--no-decorate",
-        "--format=%H%x00%P%x00%an%x00%s",
+        "--format=%H%x00%P%x00%an%x00%aI%x00%s",
         "-z",
     ];
     command.extend(args);
@@ -213,15 +230,43 @@ fn commits(repo: &Path, args: &[&str]) -> Result<Vec<Commit>> {
     let log = git(repo, &command)?;
     let fields: Vec<_> = log.strip_suffix('\0').unwrap_or(&log).split('\0').collect();
     Ok(fields
-        .chunks_exact(4)
+        .chunks_exact(5)
         .map(|row| Commit {
             id: row[0].into(),
             merge: row[1].split_whitespace().count() > 1,
             parents: row[1].split_whitespace().map(str::to_owned).collect(),
             author: row[2].into(),
-            subject: row[3].into(),
+            authored_at: row[3].into(),
+            subject: row[4].into(),
         })
         .collect())
+}
+
+pub fn history(repo: &Path, snapshot: Option<&str>, offset: u32) -> Result<HistoryPage> {
+    let tip = match snapshot {
+        Some(oid) => {
+            check_oid(oid)?;
+            resolve_ref(repo, oid)?
+        }
+        None => resolve_ref(repo, MAIN)?,
+    };
+    const PAGE_SIZE: usize = 100;
+    let mut page = commits(
+        repo,
+        &[
+            "--topo-order",
+            &format!("--max-count={}", PAGE_SIZE + 1),
+            &format!("--skip={offset}"),
+            &tip,
+        ],
+    )?;
+    let has_more = page.len() > PAGE_SIZE;
+    page.truncate(PAGE_SIZE);
+    Ok(HistoryPage {
+        tip,
+        commits: page,
+        has_more,
+    })
 }
 
 pub fn open(repo: &Path, refresh: bool) -> Result<Repository> {
@@ -328,15 +373,59 @@ pub fn compare(repo: &Path, previous: &str) -> Result<Comparison> {
             })
             .collect()
     };
+    let common_commit = commits(repo, &["-1", &common])?
+        .pop()
+        .ok_or("找不到共同祖先。")?;
     Ok(Comparison {
         previous_oid,
         main_oid,
         common,
+        common_commit,
         commits: history,
         baselines,
         range_diff,
         previous_patches,
     })
+}
+
+const FILE_DIFF_OPTIONS: &[&str] = &[
+    "show",
+    "--format=",
+    "--root",
+    "--diff-merges=first-parent",
+    "--no-renames",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+];
+
+pub fn commit_files(repo: &Path, oid: &str) -> Result<Vec<ChangedFile>> {
+    check_oid(oid)?;
+    let mut args = FILE_DIFF_OPTIONS.to_vec();
+    args.extend(["--name-status", "-z", oid, "--"]);
+    let output = git(repo, &args)?;
+    let fields: Vec<_> = output.split_terminator('\0').collect();
+    if fields.len() % 2 != 0 {
+        return Err("无法读取提交的文件状态。".into());
+    }
+    Ok(fields
+        .chunks_exact(2)
+        .map(|entry| ChangedFile {
+            status: match entry[0].trim_start_matches('\n') {
+                "A" => "added",
+                "D" => "deleted",
+                _ => "modified",
+            },
+            path: entry[1].to_owned(),
+        })
+        .collect())
+}
+
+pub fn file_diff(repo: &Path, oid: &str, path: &str) -> Result<String> {
+    check_oid(oid)?;
+    let mut args = FILE_DIFF_OPTIONS.to_vec();
+    args.extend(["--patch", oid, "--", path]);
+    git(repo, &args)
 }
 
 pub fn detail(repo: &Path, oid: &str) -> Result<String> {

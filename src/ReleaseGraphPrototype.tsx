@@ -12,13 +12,14 @@ export type ReleaseScope = {
 export function deriveScope(comparison: Comparison, selection: string[]): ReleaseScope {
   const ids = new Set(selection);
   const byId = new Map(comparison.commits.map((commit) => [commit.id, commit]));
+  const included = new Set<string>();
   function ancestry(id: string) {
     const seen = new Set<string>();
     const pending = [id];
     while (pending.length) {
       const oid = pending.pop()!;
       const commit = byId.get(oid);
-      if (commit && !seen.has(oid)) {
+      if (commit && !included.has(oid) && !seen.has(oid)) {
         seen.add(oid);
         pending.push(...commit.parents);
       }
@@ -26,13 +27,12 @@ export function deriveScope(comparison: Comparison, selection: string[]): Releas
     return seen;
   }
   let base = comparison.common;
-  let included = new Set<string>();
   const baselines = new Set(comparison.baselines);
   for (const { id } of comparison.commits.filter((commit) => baselines.has(commit.id))) {
     const reachable = ancestry(id);
     if ([...reachable].some((oid) => !ids.has(oid))) break;
     base = id;
-    included = reachable;
+    for (const oid of reachable) included.add(oid);
   }
   const picks = comparison.commits.filter(({ id }) => ids.has(id) && !included.has(id));
   return {
@@ -47,6 +47,7 @@ export function deriveScope(comparison: Comparison, selection: string[]): Releas
 export type GraphRow = CommitSummary & { parents: string[]; ref?: string; previous?: boolean };
 
 export function Graph({ rows }: { rows: GraphRow[] }) {
+  const priorIds = new Set(rows.filter((row) => row.previous).map((row) => row.id));
   const width = 18;
   const height = 38;
   let lanes: (string | null)[] = [];
@@ -82,7 +83,7 @@ export function Graph({ rows }: { rows: GraphRow[] }) {
       const markers = before.flatMap((id, lane) => {
         if (!id) return [];
         const x = laneX(lane);
-        const prior = lane > 0 || !!rows.find((node) => node.id === id)?.previous;
+        const prior = lane > 0 || priorIds.has(id);
         if (id === row.id && (rowIndex === 0 || !layout[rowIndex - 1].after.includes(id))) return [];
         return [line(x, start, x, id === row.id ? mid : start + height, id, prior)];
       });
@@ -103,54 +104,4 @@ export function RegressionWarning({ entries }: { entries: ReleaseScope['missing'
       {entry.subject} <span>· {entry.equivalent ? '对应提交未选中' : 'main 上找不到相同补丁'}</span>
     </li>)}</ul>
   </div>;
-}
-
-export default function ReleaseGraphPrototype({ comparison, previous, selection, setSelection, onNext, showDetails, busy }: {
-  comparison: Comparison;
-  previous: string;
-  selection: string[];
-  setSelection: (next: string[]) => void;
-  onNext: (scope: ReleaseScope) => void;
-  showDetails: (commit: Commit) => void;
-  busy: boolean;
-}) {
-  const scope = deriveScope(comparison, selection);
-  const prior = comparison.previousPatches;
-  const rows: GraphRow[] = [
-    ...comparison.commits.slice().reverse().map((commit) => ({ ...commit, ref: commit.id === comparison.mainOid ? 'origin/main' : undefined })),
-    ...prior.slice().reverse().map((commit) => ({ ...commit, previous: true, ref: commit.id === comparison.previousOid ? previous : undefined })),
-    { id: comparison.common, subject: '共同祖先', parents: [] },
-  ];
-  const commits = new Map(comparison.commits.map((commit) => [commit.id, commit]));
-  const blockedMerge = scope.picks.some(({ merge }) => merge);
-  return <>
-    <div className="prototype-graph" aria-label="Git 提交图">
-      <Graph rows={rows} />
-      <ul>
-        {rows.map((row) => {
-          const commit = commits.get(row.id);
-          const selected = selection.includes(row.id);
-          return <li key={row.id} className={selected ? 'graph-selected' : ''}>
-            {commit ? <input type="checkbox" checked={selected} disabled={busy} aria-label={`选择 ${row.subject}`}
-              onChange={() => setSelection(selected ? selection.filter((id) => id !== row.id) : [...selection, row.id])} /> : <span className="graph-checkbox-space" />}
-            <code>{row.id.slice(0, 8)}</code>
-            {commit ? <button className="subject" onClick={() => showDetails(commit)} disabled={busy}>{row.subject}</button> : <span className="graph-subject">{row.subject}</span>}
-            {row.ref && <span className="chip">{row.ref}</span>}
-            {prior.some(({ equivalent }) => equivalent === row.id) && <span className="chip">上次已发布</span>}
-            {row.id === scope.base && <span className="chip">基准</span>}
-            {scope.picks.some(({ id }) => id === row.id) && <span className="chip">cherry-pick</span>}
-          </li>;
-        })}
-      </ul>
-    </div>
-    <RegressionWarning entries={scope.missing} />
-    {blockedMerge && <p className="notice error" role="alert">合并提交需要随基准带入。请勾选它的全部祖先提交，或取消选择该合并提交。</p>}
-    <div className="prototype-scope-footer">
-      <div aria-live="polite">
-        <strong>{selection.length ? scope.mode.kind === 'full' ? '全量发布' : '部分发布' : '请选择提交'}</strong>
-        {selection.length > 0 && <span className="muted small">基准 <code>{scope.base.slice(0, 8)}</code> · {scope.picks.length} 条 cherry-pick</span>}
-      </div>
-      <button className="button primary" disabled={busy || !selection.length || blockedMerge} onClick={() => onNext(scope)}>下一步：创建与推送</button>
-    </div>
-  </>;
 }

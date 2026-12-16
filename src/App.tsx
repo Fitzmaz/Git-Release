@@ -2,8 +2,8 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { api as desktopApi, type CommitSummary, type Comparison, type Release, type Repository } from './api';
 
 import RepositoryToolbarPrototype, { sampleRepositories } from './RepositoryToolbarPrototype';
-import ReleaseGraphPrototype, { RegressionWarning, type ReleaseScope } from './ReleaseGraphPrototype';
-import ReleaseWorkspacePrototype from './ReleaseWorkspacePrototype';
+import { RegressionWarning, type ReleaseScope } from './ReleaseGraphPrototype';
+import ReleaseWorkspace from './ReleaseWorkspace';
 import { prototypeApi, sampleRepository } from './releasePrototype';
 
 function defaultBranch() {
@@ -35,8 +35,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   const [graphScope, setGraphScope] = useState<ReleaseScope | null>(null);
   const [acceptedRegression, setAcceptedRegression] = useState(false);
   const [release, setRelease] = useState<Release | null>(null);
-  const [detail, setDetail] = useState<{ subject: string; patch: string } | null>(null);
-  const [showDiff, setShowDiff] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -62,17 +61,16 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     setGraphSelection([]);
     setGraphScope(null);
     setAcceptedRegression(false);
-    setShowDiff(false);
-    setDetail(null);
   }
 
   async function load(path: string, refresh = false) {
     const data = await api.open(path, refresh);
     setRepo(data);
+    setHistoryRevision((revision) => revision + 1);
     setRelease(data.release);
     if (data.path !== repo?.path) setBranch(data.release?.branch ?? defaultBranch());
     const nextPrevious = data.path === repo?.path && data.previous.includes(previous)
-      ? previous : prototype ? '' : data.previous[0] ?? '';
+      ? previous : '';
     setPrevious(nextPrevious);
     resetComparison(null);
     if (nextPrevious) {
@@ -119,9 +117,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   }
 
   const active = release && release.status !== 'pushed';
-  const steps = ['选择发布范围', '创建与推送'];
-  const step = release || graphScope ? 2 : 1;
-  const showWorkspace = prototype && !!repo && !release && !graphScope;
+  const showWorkspace = !!repo && !release && !graphScope;
   const workspaceStyle = workspaceWidths && {
     '--workspace-left-size': `${workspaceWidths.left}px`,
     '--workspace-middle-size': `${workspaceWidths.middle}px`,
@@ -145,14 +141,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         removeCurrent={removeCurrent}
         fetchOrigin={async () => { if (repo) await load(repo.path, true); }}
       />
-      <main className={prototype && !release && !graphScope ? 'workspace-prototype-main' : undefined}>
-        {!prototype && <nav aria-label="发版进度" className="steps steps-two">
-          {steps.map((name, index) =>
-            <div key={name} className={step === index + 1 ? 'current' : step > index + 1 ? 'done' : ''} aria-current={step === index + 1 ? 'step' : undefined}>
-              <span className="step-index">{step > index + 1 ? '✓' : index + 1}</span>{name}
-            </div>,
-          )}
-        </nav>}
+      <main className={showWorkspace ? 'workspace-prototype-main' : undefined}>
         <div className="feedback" aria-live="polite">
           {busy && <p className="notice"><span className="spinner" />{busy}…</p>}
           {notice && <p className="notice success">{notice}</p>}
@@ -192,34 +181,19 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           </div>
         </Card>}
 
-        {repo && prototype && !release && !graphScope && <ReleaseWorkspacePrototype
+        {repo && showWorkspace && <ReleaseWorkspace key={repo.path}
           branches={repo.previous} previous={previous} comparison={comparison}
           choosePrevious={choosePrevious} selection={graphSelection} setSelection={setGraphSelection} busy={!!busy}
           setWidths={setWorkspaceWidths}
-          repoPath={repo.path}
+          repoPath={repo.path} revision={historyRevision} source={api}
           onCopy={(value, message) => void run('正在复制', () => copyText(value, message))}
-          onReveal={(path) => setNotice(`Finder 定位预览 · ${path}`)}
+          onReveal={(file) => {
+            if (prototype) setNotice(`Finder 定位预览 · ${repo.path}/${file}`);
+            else void run('正在打开文件位置', () => api.revealFile(repo.path, file));
+          }}
           onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }}
         />}
 
-        {repo && !prototype && !release && !graphScope && <>
-          <Card title="对比上次发版" action={comparison && <button className="text-button" onClick={() => setShowDiff(!showDiff)}>{showDiff ? '收起对比' : '查看 range-diff'}</button>}>
-            {repo.previous.length ? <div className="compare-controls">
-              <label className="previous-release">上次发版<select disabled={!!busy} value={previous} onChange={(event) => choosePrevious(event.target.value)}>{repo.previous.map((ref) => <option key={ref}>{ref}</option>)}</select></label>
-              <span className="compare-arrow" aria-hidden="true">→</span>
-              <div className="target"><span>目标分支</span><code>origin/main</code></div>
-              {comparison && <span className="count">{comparison.commits.length} 条提交</span>}
-            </div> : <p className="muted">本地尚无远端 release 分支记录。点击「刷新远端」获取 origin 最新引用。</p>}
-            {comparison && showDiff && <pre className="patch">{comparison.rangeDiff || '没有补丁差异'}</pre>}
-          </Card>
-
-          {comparison && <Card title="选择发布范围">
-            <ReleaseGraphPrototype comparison={comparison} previous={previous} selection={graphSelection}
-              setSelection={setGraphSelection} busy={!!busy}
-              showDetails={(commit) => void run('正在读取提交', async () => setDetail({ subject: commit.subject, patch: await api.detail(repo.path, commit.id) }))}
-              onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }} />
-          </Card>}
-        </>}
         {repo && comparison && graphScope && !release && <Card title="创建与推送">
           <label className="branch-label">新发版分支<input disabled={!!busy} value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
           <h3>{graphScope.mode.kind === 'full' ? '全量发布' : '部分发布'} · 基准 <code>{graphScope.base.slice(0, 8)}</code></h3>
@@ -247,13 +221,6 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           </div>
         </Card>}
       </main>
-
-      {detail && <div className="overlay">
-        <section className="dialog detail" role="dialog" aria-modal="true" aria-labelledby="detail-title">
-          <div className="card-heading"><h2 id="detail-title">{detail.subject}</h2><button className="text-button" onClick={() => setDetail(null)}>关闭</button></div>
-          <pre className="patch">{detail.patch}</pre>
-        </section>
-      </div>}
 
       {(confirmAbort || confirmContinue) && repo && release && <div className="overlay">
         <section className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="action-title">

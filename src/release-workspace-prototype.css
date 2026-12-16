@@ -108,3 +108,5 @@ main.workspace-prototype-main { width: 100%; padding: 0; }
 .workspace-release-footer { grid-column: 1 / 4; grid-row: 3; padding: 8px 14px; border-top: 1px solid var(--pane-border); }
 .workspace-release-footer .prototype-regression { margin: 0 0 8px; max-height: 100px; overflow: auto; }
 .workspace-release-footer .prototype-scope-footer { margin: 0; }
+.workspace-diff pre { min-width: 100%; width: max-content; }
+.workspace-diff pre span { display: block; }

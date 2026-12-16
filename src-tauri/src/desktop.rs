@@ -32,6 +32,25 @@ async fn compare_release(repo: PathBuf, previous: String) -> Result<Comparison> 
 }
 
 #[tauri::command]
+async fn commit_history(
+    repo: PathBuf,
+    tip: Option<String>,
+    offset: u32,
+) -> Result<git::HistoryPage> {
+    run_git(repo, move |path| git::history(path, tip.as_deref(), offset)).await
+}
+
+#[tauri::command]
+async fn commit_files(repo: PathBuf, oid: String) -> Result<Vec<git::ChangedFile>> {
+    run_git(repo, move |path| git::commit_files(path, &oid)).await
+}
+
+#[tauri::command]
+async fn file_diff(repo: PathBuf, oid: String, file: String) -> Result<String> {
+    run_git(repo, move |path| git::file_diff(path, &oid, &file)).await
+}
+
+#[tauri::command]
 async fn commit_detail(repo: PathBuf, oid: String) -> Result<String> {
     run_git(repo, move |path| git::detail(path, &oid)).await
 }
@@ -67,18 +86,40 @@ async fn release_status(repo: PathBuf) -> Result<Option<Release>> {
 }
 
 #[tauri::command]
-async fn open_repository_location(repo: PathBuf, terminal: bool) -> Result<()> {
+async fn open_repository_location(
+    repo: PathBuf,
+    terminal: bool,
+    file: Option<PathBuf>,
+) -> Result<()> {
     run_git(repo, move |path| {
         let path = path.canonicalize().map_err(|error| error.to_string())?;
         if !path.is_dir() {
             return Err("仓库路径不是文件夹。".into());
         }
+        let mut reveal = true;
+        let path = if let Some(file) = file {
+            if file.as_os_str().is_empty()
+                || file
+                    .components()
+                    .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err("文件路径无效。".into());
+            }
+            let mut target = path.join(file);
+            while target.symlink_metadata().is_err() && target != path {
+                target.pop();
+                reveal = false;
+            }
+            target
+        } else {
+            path
+        };
         #[cfg(target_os = "macos")]
         {
             let mut command = Command::new("/usr/bin/open");
             if terminal {
                 command.args(["-a", "Terminal"]);
-            } else {
+            } else if reveal {
                 command.arg("-R");
             }
             let output = command
@@ -98,7 +139,11 @@ async fn open_repository_location(repo: PathBuf, terminal: bool) -> Result<()> {
                 command
             } else {
                 let mut command = Command::new("explorer.exe");
-                command.arg(format!("/select,{}", path.display()));
+                if reveal {
+                    command.arg(format!("/select,{}", path.display()));
+                } else {
+                    command.arg(&path);
+                }
                 command
             };
             command.spawn().map_err(|error| error.to_string())?;
@@ -147,6 +192,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_repository,
             compare_release,
+            commit_history,
+            commit_files,
+            file_diff,
             commit_detail,
             preview_release,
             create_release,

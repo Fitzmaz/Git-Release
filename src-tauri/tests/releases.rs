@@ -259,3 +259,36 @@ fn existing_branch_on_the_push_url_blocks_creation() {
     assert!(create(&f.repo, request).is_err());
     assert!(recover(&f.repo).unwrap().is_none());
 }
+
+#[test]
+fn workspace_reads_real_history_and_individual_file_changes() {
+    use git_release::git::{commit_files, file_diff, history};
+    let f = Fixture::new();
+    f.commit("deleted.txt", "old\n", "prepare");
+    fs::remove_file(f.repo.join("deleted.txt")).unwrap();
+    fs::write(f.repo.join("same.txt"), "changed\n").unwrap();
+    fs::write(f.repo.join("new file.txt"), "new\n").unwrap();
+    git(&f.repo, &["add", "-A"]);
+    git(&f.repo, &["commit", "-m", "mixed"]);
+    let tip = git(&f.repo, &["rev-parse", "HEAD"]);
+    f.request(None, vec![]);
+    let log = history(&f.repo, None, 0).unwrap();
+    assert_eq!(log.tip, tip);
+    assert_eq!(log.commits[0].author, "Release Test");
+    assert!(!log.commits[0].authored_at.is_empty());
+    assert_eq!(log.commits.last().unwrap().id, f.base);
+    let files = commit_files(&f.repo, &tip).unwrap();
+    for (path, status) in [
+        ("deleted.txt", "deleted"),
+        ("same.txt", "modified"),
+        ("new file.txt", "added"),
+    ] {
+        assert!(files
+            .iter()
+            .any(|file| file.path == path && file.status == status));
+    }
+    let patch = file_diff(&f.repo, &tip, "new file.txt").unwrap();
+    assert!(patch.contains("+new"));
+    assert!(!patch.contains("same.txt"));
+    assert_eq!(commit_files(&f.repo, &f.base).unwrap()[0].status, "added");
+}

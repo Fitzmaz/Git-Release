@@ -3,10 +3,35 @@ import type { api, Commit, Comparison, Release } from './api';
 const common = '1000000000000000000000000000000000000000';
 const previous = 'release/20261208';
 const subjects = ['Update shipping rules', 'Draft next workflow', 'Normalize webhook status', 'Add deployment metrics'];
+const sampleTime = Date.now();
+const daysAgo = (days: number) => new Date(sampleTime - days * 86_400_000).toISOString();
 const commits = subjects.reduce<Commit[]>((items, subject, index) => [
   ...items,
-  { id: `${index + 2}${'0'.repeat(39)}`, subject, author: 'Demo', merge: false, parents: [items.at(-1)?.id ?? common] },
+  { id: `${index + 2}${'0'.repeat(39)}`, subject, author: ['foo', 'Mia', 'Lin', 'foo'][index], authoredAt: daysAgo([19, 13, 6, 1][index]), merge: false, parents: [items.at(-1)?.id ?? common] },
 ], []);
+const oldest = '9'.padEnd(40, '0');
+const earlier = '8'.padEnd(40, '0');
+const older: Commit[] = [
+  { id: oldest, subject: 'Initialize release configuration', author: 'Mia', authoredAt: daysAgo(63), merge: false, parents: [] },
+  { id: earlier, subject: 'Add health check endpoint', author: 'foo', authoredAt: daysAgo(49), merge: false, parents: [oldest] },
+  { id: common, subject: 'Update version metadata', author: 'Lin', authoredAt: daysAgo(34), merge: false, parents: [earlier] },
+];
+const sampleHistory = [...older, ...commits].reverse();
+const files = [
+  { path: 'src/release/config.ts', key: 'config', status: 'modified' },
+  { path: 'docs/releases/2026/december/release-notes.md', key: 'notes', status: 'added' },
+  { path: 'src/release/legacy-verification.ts', key: 'verify', status: 'deleted' },
+  { path: 'tests/release.test.ts', key: 'tests', status: 'modified' },
+  { path: 'src/server/webhooks.ts', key: 'webhooks', status: 'modified' },
+  { path: 'src/metrics/deploy.ts', key: 'metrics', status: 'added' },
+  { path: 'README.md', key: 'readme', status: 'modified' },
+] as const;
+
+function demoFiles(id: string) {
+  const index = [...sampleHistory].reverse().findIndex((commit) => commit.id === id);
+  return [0, 2, 3].map((offset) => files[(index + offset + files.length) % files.length]);
+}
+
 const priorPatch = { id: 'a'.repeat(40), subject: commits[0].subject, parents: [common], equivalent: commits[0].id };
 const hotfix = { id: 'b'.repeat(40), subject: 'Keep legacy deployment fallback', parents: [priorPatch.id], equivalent: null };
 
@@ -15,6 +40,7 @@ export const sampleComparison: Comparison = {
   previousPatches: [priorPatch],
   mainOid: commits.at(-1)!.id,
   common,
+  commonCommit: older[2],
   commits,
   baselines: commits.map(({ id }) => id),
   rangeDiff: [
@@ -32,9 +58,8 @@ export const prototypeApi: typeof api = {
   },
   async compare(repo, branch) {
     if (branch === 'release/20261201') {
-      const older = '8'.padEnd(40, '0');
-      const metadata: Commit = { id: common, subject: 'Update version metadata', parents: [older], author: 'Demo', merge: false };
-      return { ...sampleComparison, common: older, previousOid: older, previousPatches: [],
+      const metadata = older[2];
+      return { ...sampleComparison, common: earlier, commonCommit: older[1], previousOid: earlier, previousPatches: [],
         commits: [metadata, ...commits], baselines: [metadata.id, ...sampleComparison.baselines] };
     }
     if (!/deploy-tools[/\\]?$/.test(repo)) return sampleComparison;
@@ -45,7 +70,18 @@ export const prototypeApi: typeof api = {
       rangeDiff: `${sampleComparison.rangeDiff}\n2: ${hotfix.id.slice(0, 8)} < -: ------- ${hotfix.subject}`,
     };
   },
-  async detail(_repo, id) { return `commit ${id}\n\n    ${commits.find((item) => item.id === id)?.subject}\n`; },
+  async history() { return { tip: sampleComparison.mainOid, commits: sampleHistory, hasMore: false }; },
+  async files(_repo, id) { return demoFiles(id); },
+  async diff(_repo, id, path) {
+    const file = demoFiles(id).find((item) => item.path === path);
+    if (!file) return '';
+    return [
+      file.status === 'added' ? '@@ -0,0 +1 @@' : file.status === 'deleted' ? '@@ -1 +0,0 @@' : '@@ -1 +1 @@',
+      ...(file.status !== 'added' ? [`- ${file.key}: "previous"`] : []),
+      ...(file.status !== 'deleted' ? [`+ ${file.key}: "updated"`] : []),
+    ].join('\n');
+  },
+  async revealFile() {},
   async preview(_repo, request) {
     const base = request.mode.kind === 'full' ? request.main : request.mode.base;
     return { request, base, picks: request.mode.kind === 'partial' ? request.mode.picks : [], included: commits.slice(0, commits.findIndex((item) => item.id === base) + 1) };

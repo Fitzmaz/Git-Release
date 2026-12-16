@@ -1,42 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Comparison } from './api';
-import { deriveScope, Graph, RegressionWarning, type GraphRow, type ReleaseScope } from './ReleaseGraphPrototype';
-import { sampleComparison } from './releasePrototype';
+import type { api, ChangedFile, Comparison, HistoryPage } from './api';
+import { deriveScope, Graph, RegressionWarning, type ReleaseScope } from './ReleaseGraphPrototype';
 import './release-workspace-prototype.css';
 
-const ancestor = sampleComparison.common;
-const older = [
-  { id: '9000000000000000000000000000000000000000', subject: 'Initialize release configuration', parents: [] },
-  { id: '8000000000000000000000000000000000000000', subject: 'Add health check endpoint', parents: ['9000000000000000000000000000000000000000'] },
-  { id: ancestor, subject: 'Update version metadata', parents: ['8000000000000000000000000000000000000000'] },
-];
-const history = [...older, ...sampleComparison.commits];
-const dayMs = 86_400_000;
-const sampleTime = Date.now();
-const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
-const exactTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long' });
-const commitMetadata = new Map(history.map(({ id }, index) => [id, {
-  author: ['Mia', 'foo', 'Lin', 'foo', 'Mia', 'Lin', 'foo'][index],
-  timestamp: sampleTime - [63, 49, 34, 19, 13, 6, 1][index] * dayMs,
-}]));
-const files = [
-  { path: 'src/release/config.ts', key: 'config', status: 'modified' },
-  { path: 'docs/releases/2026/december/release-notes.md', key: 'notes', status: 'added' },
-  { path: 'src/release/legacy-verification.ts', key: 'verify', status: 'deleted' },
-  { path: 'tests/release.test.ts', key: 'tests', status: 'modified' },
-  { path: 'src/server/webhooks.ts', key: 'webhooks', status: 'modified' },
-  { path: 'src/metrics/deploy.ts', key: 'metrics', status: 'added' },
-  { path: 'README.md', key: 'readme', status: 'modified' },
-] as const;
 const fileStatuses = {
   added: { icon: '+', label: '新增' },
   deleted: { icon: '−', label: '删除' },
   modified: { icon: '', label: '修改' },
 };
 
-function changedFiles(id: string) {
-  const index = history.findIndex((commit) => commit.id === id);
-  return [0, 2, 3].map((offset) => files[(index + offset + files.length) % files.length]);
+const relativeTime = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const exactTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long' });
+
+function timeAgo(date: Date) {
+  const seconds = (date.getTime() - Date.now()) / 1000;
+  if (Math.abs(seconds) < 60) return relativeTime.format(Math.round(seconds), 'second');
+  if (Math.abs(seconds) < 3600) return relativeTime.format(Math.round(seconds / 60), 'minute');
+  if (Math.abs(seconds) < 86400) return relativeTime.format(Math.round(seconds / 3600), 'hour');
+  return relativeTime.format(Math.round(seconds / 86400), 'day');
 }
 
 type Props = {
@@ -50,20 +31,27 @@ type Props = {
   onNext: (scope: ReleaseScope) => void;
   busy: boolean;
   repoPath: string;
+  revision: number;
+  source: Pick<typeof api, 'history' | 'files' | 'diff'>;
   onCopy: (value: string, message: string) => void;
   onReveal: (path: string) => void;
 };
 
 type Menu = { kind: 'file' | 'commit'; value: string; x: number; y: number; trigger: HTMLElement | null };
 
-export default function ReleaseWorkspacePrototype({
+export default function ReleaseWorkspace({
   branches, previous, comparison, choosePrevious, selection, setSelection, setWidths, onNext, busy,
-  repoPath, onCopy, onReveal,
+  repoPath, revision, source, onCopy, onReveal,
 }: Props) {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const [fileIndex, setFileIndex] = useState(0);
+  const [page, setPage] = useState<HistoryPage | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [changes, setChanges] = useState<{ oid: string; files: ChangedFile[]; error?: string }>();
+  const [patch, setPatch] = useState<{ oid: string; path: string; text: string; error?: string }>();
   const branchField = useRef<HTMLInputElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const leftPane = useRef<HTMLElement>(null);
@@ -73,20 +61,75 @@ export default function ReleaseWorkspacePrototype({
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
   const options = branches.filter((branch) => branch.toLowerCase().includes(search.trim().toLowerCase()));
-  const rows: GraphRow[] = (comparison ? [
-    history.find((commit) => commit.id === comparison.common) ?? { id: comparison.common, subject: '共同祖先', parents: [] },
-    ...comparison.commits,
-  ] : history).slice().reverse().map((commit, index, all) => ({
+  const historyRows = comparison ? [...comparison.commits].reverse().concat(comparison.commonCommit) : page?.commits ?? [];
+  const visibleIds = new Set(historyRows.map(({ id }) => id));
+  const rows = historyRows.map((commit, index) => ({
     ...commit,
-    parents: commit.parents.filter((parent) => all.some((row) => row.id === parent)),
-    ref: index === 0 ? 'origin/main' : undefined,
+    parents: commit.parents.filter((parent) => visibleIds.has(parent)),
+    ref: index === 0 && commit.id === (comparison?.mainOid ?? page?.tip) ? 'origin/main' : undefined,
   }));
   const active = rows.find(({ id }) => id === focused) ?? rows[0];
-  const changed = active ? changedFiles(active.id) : [];
-  const file = changed[fileIndex] ?? changed[0];
+  const activeId = active?.id;
+  const activeChanges = changes?.oid === activeId ? changes : undefined;
+  const changed = activeChanges?.files ?? [];
+  const currentFileIndex = fileIndex < changed.length ? fileIndex : 0;
+  const file = changed[currentFileIndex];
+  const filePath = file?.path;
+  const activePatch = patch?.oid === activeId && patch?.path === filePath ? patch : undefined;
   const scope = comparison && deriveScope(comparison, selection);
   const blockedMerge = scope && scope.picks.some(({ merge }) => merge);
   const canSelect = new Set(comparison?.commits.map(({ id }) => id));
+
+  useEffect(() => {
+    let current = true;
+    setPage(null);
+    setHistoryError('');
+    setChanges(undefined);
+    setPatch(undefined);
+    source.history(repoPath, null, 0).then((result) => {
+      if (current) setPage(result);
+    }).catch((error) => {
+      if (current) setHistoryError(String(error));
+    });
+    return () => { current = false; };
+  }, [repoPath, revision, source]);
+
+  async function loadOlder() {
+    if (!page?.hasMore || loadingOlder) return;
+    const prior = page;
+    setLoadingOlder(true);
+    setHistoryError('');
+    try {
+      const next = await source.history(repoPath, prior.tip, prior.commits.length);
+      setPage((current) => current === prior ? { ...next, commits: [...prior.commits, ...next.commits] } : current);
+    } catch (error) {
+      setHistoryError(String(error));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!activeId) return;
+    let current = true;
+    source.files(repoPath, activeId).then((files) => {
+      if (current) setChanges({ oid: activeId, files });
+    }).catch((error) => {
+      if (current) setChanges({ oid: activeId, files: [], error: String(error) });
+    });
+    return () => { current = false; };
+  }, [activeId, repoPath, revision, source]);
+
+  useEffect(() => {
+    if (!activeId || !filePath) return;
+    let current = true;
+    source.diff(repoPath, activeId, filePath).then((text) => {
+      if (current) setPatch({ oid: activeId, path: filePath, text });
+    }).catch((error) => {
+      if (current) setPatch({ oid: activeId, path: filePath, text: '', error: String(error) });
+    });
+    return () => { current = false; };
+  }, [activeId, filePath, repoPath, revision, source]);
 
   useEffect(() => {
     if (!menu) return;
@@ -201,7 +244,7 @@ export default function ReleaseWorkspacePrototype({
           <Graph rows={rows} />
           <ul aria-label="Git 提交图">
             {rows.map((row) => {
-              const metadata = commitMetadata.get(row.id);
+              const date = new Date(row.authoredAt);
               return <li key={row.id} className={row.id === active?.id ? 'workspace-current' : ''} {...contextMenu('commit', row.id)}>
                 {canSelect.has(row.id) && <input type="checkbox" aria-label={`选择 ${row.subject}`} disabled={busy}
                   checked={selection.includes(row.id)} onChange={(event) => setSelection(event.target.checked
@@ -219,29 +262,33 @@ export default function ReleaseWorkspacePrototype({
                       {comparison?.previousPatches.some(({ equivalent }) => equivalent === row.id) && <small className="workspace-commit-badge workspace-released-badge">上次已发布</small>}
                     </span>
                   </span>
-                  {metadata && <span className="workspace-commit-meta">
-                    {metadata.author} · <time dateTime={new Date(metadata.timestamp).toISOString()} title={exactTime.format(metadata.timestamp)}>
-                      {relativeTime.format(Math.round((metadata.timestamp - sampleTime) / dayMs), 'day')}
-                    </time>
-                  </span>}
+                  <span className="workspace-commit-meta">
+                    {row.author} {Number.isFinite(date.getTime()) && <>· <time dateTime={row.authoredAt} title={exactTime.format(date)}>
+                      {timeAgo(date)}
+                    </time></>}
+                  </span>
                 </button>
               </li>;
             })}
           </ul>
         </div>
+        {!comparison && historyError && <p className="workspace-empty" role="alert">{historyError}</p>}
+        {!comparison && !page && !historyError && <p className="workspace-empty">正在读取提交…</p>}
+        {!comparison && page?.hasMore && <button className="button ghost" disabled={loadingOlder} onClick={() => void loadOlder()}>加载更早的提交</button>}
       </div>}
     </aside>
     <header className="workspace-commit-info">
       {active && <>
         <h2>{active.subject}</h2>
-        <span>Demo · <code>{active.id.slice(0, 8)}</code></span>
+        <span>{active.author} · <code title={active.id}>{active.id.slice(0, 8)}</code></span>
       </>}
     </header>
     <aside ref={middlePane} className="workspace-files">
-      <div className="workspace-pane-title">{changed.length} 个改动文件</div>
+      <div className="workspace-pane-title">{!activeChanges && activeId ? '正在读取文件…' : `${changed.length} 个改动文件`}</div>
+      {activeChanges?.error && <p className="workspace-empty" role="alert">{activeChanges.error}</p>}
       <ul>
         {changed.map((change, index) => <li key={change.path} {...contextMenu('file', change.path)}>
-          <button type="button" title={change.path} aria-current={index === fileIndex ? 'true' : undefined}
+          <button type="button" title={change.path} aria-current={index === currentFileIndex ? 'true' : undefined}
             onClick={() => setFileIndex(index)}>
             <span className="workspace-filename">{change.path}</span>
             <span className={`workspace-file-status workspace-file-${change.status}`} role="img"
@@ -255,11 +302,15 @@ export default function ReleaseWorkspacePrototype({
     <div className="workspace-diff">
       {file && <>
         <div className="workspace-pane-title" title={file.path}>{file.path}</div>
-        <div className="workspace-diff-hunk">{file.status === 'added' ? '@@ -0,0 +1 @@' : file.status === 'deleted' ? '@@ -1 +0,0 @@' : '@@ -1 +1 @@'}</div>
-        <pre>
-          {file.status !== 'added' && <span className="workspace-diff-removed">{`- ${file.key}: "previous"`}</span>}
-          {file.status !== 'deleted' && <span className="workspace-diff-added">{`+ ${file.key}: "updated"`}</span>}
-        </pre>
+        {activePatch?.error ? <p className="workspace-empty" role="alert">{activePatch.error}</p>
+          : !activePatch ? <p className="workspace-empty">正在读取 diff…</p>
+          : activePatch.text ? <pre>{activePatch.text.split('\n').map((line, index) => {
+            const style = line.startsWith('@@') ? 'workspace-diff-hunk'
+              : line.startsWith('+') && !line.startsWith('+++') ? 'workspace-diff-added'
+                : line.startsWith('-') && !line.startsWith('---') ? 'workspace-diff-removed' : 'workspace-diff-context';
+            return <span key={index} className={style}>{line || ' '}</span>;
+          })}</pre> : <p className="workspace-empty">没有文本差异</p>}
+
       </>}
     </div>
     {divider('left')}
@@ -274,7 +325,7 @@ export default function ReleaseWorkspacePrototype({
       }}>
       {menu.kind === 'file' ? <>
         <div role="group">
-          <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onReveal(absolutePath(menu.value)))}>Reveal in Finder</button>
+          <button type="button" role="menuitem" autoFocus onClick={() => finishMenu(() => onReveal(menu.value))}>Reveal in Finder</button>
         </div>
         <div role="separator" />
         <div role="group">
