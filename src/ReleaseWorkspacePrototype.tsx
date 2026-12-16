@@ -143,7 +143,6 @@ export default function ReleaseWorkspacePrototype({
           }}
         />
         {previous && <button type="button" aria-label="清除上次发版分支" onMouseDown={(event) => event.preventDefault()} onClick={() => selectBranch('')}>×</button>}
-        {!previous && <span aria-hidden="true">⌄</span>}
       </div>
       {expanded ? <ul id="workspace-branch-options" className="workspace-branch-options">
         {options.map((branch) => <li key={branch}>
