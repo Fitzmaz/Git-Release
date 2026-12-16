@@ -10,12 +10,9 @@ const commits = subjects.reduce<Commit[]>((items, subject, index) => [
 const priorPatch = { id: 'a'.repeat(40), subject: commits[0].subject, parents: [common], equivalent: commits[0].id };
 const hotfix = { id: 'b'.repeat(40), subject: 'Keep legacy deployment fallback', parents: [priorPatch.id], equivalent: null };
 
-export function previousPatches(comparison: Comparison) {
-  return comparison.previousOid === hotfix.id ? [priorPatch, hotfix] : [priorPatch];
-}
-
 export const sampleComparison: Comparison = {
   previousOid: priorPatch.id,
+  previousPatches: [priorPatch],
   mainOid: commits.at(-1)!.id,
   common,
   commits,
@@ -38,6 +35,7 @@ export const prototypeApi: typeof api = {
     return {
       ...sampleComparison,
       previousOid: hotfix.id,
+      previousPatches: [priorPatch, hotfix],
       rangeDiff: `${sampleComparison.rangeDiff}\n2: ${hotfix.id.slice(0, 8)} < -: ------- ${hotfix.subject}`,
     };
   },

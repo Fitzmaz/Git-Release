@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -35,6 +36,15 @@ pub struct Comparison {
     pub commits: Vec<Commit>,
     pub baselines: Vec<String>,
     pub range_diff: String,
+    pub previous_patches: Vec<PreviousPatch>,
+}
+
+#[derive(Serialize)]
+pub struct PreviousPatch {
+    pub id: String,
+    pub subject: String,
+    pub parents: Vec<String>,
+    pub equivalent: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -88,7 +98,7 @@ struct Session {
     diagnostic: Option<String>,
 }
 
-fn git_output(repo: &Path, args: &[&str]) -> Result<Output> {
+fn git_command(repo: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--literal-pathspecs")
@@ -103,8 +113,48 @@ fn git_output(repo: &Path, args: &[&str]) -> Result<Output> {
         command.creation_flags(0x08000000);
     }
     command
+}
+
+fn git_output(repo: &Path, args: &[&str]) -> Result<Output> {
+    git_command(repo, args)
         .output()
         .map_err(|error| format!("无法启动系统 Git：{error}"))
+}
+
+fn patch_ids(repo: &Path, range: &str) -> Result<Vec<(String, String)>> {
+    let mut log = git_command(
+        repo,
+        &[
+            "log",
+            "--no-merges",
+            "--no-decorate",
+            "--format=commit %H",
+            "--patch",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            range,
+            "--",
+        ],
+    )
+    .stdout(Stdio::piped())
+    .spawn()
+    .map_err(|error| error.to_string())?;
+    let output = git_command(repo, &["patch-id", "--stable"])
+        .stdin(log.stdout.take().ok_or("无法读取补丁。")?)
+        .output();
+    let status = log.wait().map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err("无法读取发版提交的补丁。".into());
+    }
+    let text = output_text(output.map_err(|error| error.to_string())?)?;
+    Ok(text
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            Some((fields.next()?.into(), fields.next()?.into()))
+        })
+        .collect())
 }
 
 fn output_text(output: Output) -> Result<String> {
@@ -208,19 +258,13 @@ pub fn compare(repo: &Path, previous: &str) -> Result<Comparison> {
     let main_oid = resolve_ref(repo, MAIN)?;
     let common = git(repo, &["merge-base", &previous_oid, &main_oid])?;
     let range = format!("{common}..{main_oid}");
+    let previous_range = format!("{common}..{previous_oid}");
     let history = commits(repo, &["--topo-order", "--reverse", &range])?;
     let baselines = git(repo, &["rev-list", "--first-parent", &range])?
         .lines()
         .map(str::to_owned)
         .collect();
-    let other_history = commits(
-        repo,
-        &[
-            "--topo-order",
-            "--reverse",
-            &format!("{common}..{previous_oid}"),
-        ],
-    )?;
+    let other_history = commits(repo, &["--topo-order", "--reverse", &previous_range])?;
     let range_diff = if history.is_empty() || other_history.is_empty() {
         let (old, new) = (
             if history.is_empty() {
@@ -262,6 +306,28 @@ pub fn compare(repo: &Path, previous: &str) -> Result<Comparison> {
             ],
         )?
     };
+    let previous_patches = if other_history.is_empty() {
+        Vec::new()
+    } else {
+        let main_patches: HashMap<_, _> = patch_ids(repo, &range)?.into_iter().collect();
+        let equivalents: HashMap<_, _> = patch_ids(repo, &previous_range)?
+            .into_iter()
+            .filter_map(|(patch, commit)| {
+                main_patches
+                    .get(&patch)
+                    .map(|equivalent| (commit, equivalent.clone()))
+            })
+            .collect();
+        other_history
+            .into_iter()
+            .map(|commit| PreviousPatch {
+                equivalent: equivalents.get(&commit.id).cloned(),
+                id: commit.id,
+                subject: commit.subject,
+                parents: commit.parents,
+            })
+            .collect()
+    };
     Ok(Comparison {
         previous_oid,
         main_oid,
@@ -269,6 +335,7 @@ pub fn compare(repo: &Path, previous: &str) -> Result<Comparison> {
         commits: history,
         baselines,
         range_diff,
+        previous_patches,
     })
 }
 

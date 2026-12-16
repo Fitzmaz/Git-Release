@@ -67,6 +67,58 @@ async fn release_status(repo: PathBuf) -> Result<Option<Release>> {
 }
 
 #[tauri::command]
+async fn open_repository_location(repo: PathBuf, terminal: bool) -> Result<()> {
+    run_git(repo, move |path| {
+        let path = path.canonicalize().map_err(|error| error.to_string())?;
+        if !path.is_dir() {
+            return Err("仓库路径不是文件夹。".into());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let mut command = Command::new("/usr/bin/open");
+            if terminal {
+                command.args(["-a", "Terminal"]);
+            } else {
+                command.arg("-R");
+            }
+            let output = command
+                .arg(&path)
+                .output()
+                .map_err(|error| error.to_string())?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let mut command = if terminal {
+                use std::os::windows::process::CommandExt;
+                let mut command = Command::new("cmd.exe");
+                command.current_dir(&path).creation_flags(0x00000010);
+                command
+            } else {
+                let mut command = Command::new("explorer.exe");
+                command.arg(format!("/select,{}", path.display()));
+                command
+            };
+            command.spawn().map_err(|error| error.to_string())?;
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            if terminal {
+                return Err("当前系统的终端启动方式未配置。".into());
+            }
+            Command::new("xdg-open")
+                .arg(&path)
+                .spawn()
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn open_worktree(repo: PathBuf) -> Result<()> {
     run_git(repo, |path| {
         let release = git::status(path)?;
@@ -102,6 +154,7 @@ pub fn run() {
             skip_pick,
             push_release,
             release_status,
+            open_repository_location,
             open_worktree
         ])
         .run(tauri::generate_context!())

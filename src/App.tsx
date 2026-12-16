@@ -1,12 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
-import { api as desktopApi, type CommitSummary, type Comparison, type Plan, type Release, type Repository } from './api';
+import { useState, type ReactNode } from 'react';
+import { api as desktopApi, type CommitSummary, type Comparison, type Release, type Repository } from './api';
 
 import RepositoryToolbarPrototype, { sampleRepositories } from './RepositoryToolbarPrototype';
 import ReleaseGraphPrototype, { RegressionWarning, type ReleaseScope } from './ReleaseGraphPrototype';
 import { prototypeApi, sampleComparison, sampleRepository } from './releasePrototype';
-
-const repoKey = 'git-release:last-repo';
 
 function defaultBranch() {
   const now = new Date();
@@ -29,17 +26,12 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
 export default function App({ prototype = false }: { prototype?: boolean }) {
   const api = prototype ? prototypeApi : desktopApi;
   const [repo, setRepo] = useState<Repository | null>(() => prototype ? sampleRepository(sampleRepositories[0]) : null);
-  const [recent, setRecent] = useState(() => prototype ? null : localStorage.getItem(repoKey));
   const [previous, setPrevious] = useState(repo?.previous[0] ?? '');
   const [comparison, setComparison] = useState<Comparison | null>(prototype ? sampleComparison : null);
   const [branch, setBranch] = useState(defaultBranch);
-  const [mode, setMode] = useState<'full' | 'partial'>('full');
-  const [base, setBase] = useState(comparison?.common ?? '');
-  const [picks, setPicks] = useState<string[]>([]);
   const [graphSelection, setGraphSelection] = useState<string[]>([]);
   const [graphScope, setGraphScope] = useState<ReleaseScope | null>(null);
   const [acceptedRegression, setAcceptedRegression] = useState(false);
-  const [plan, setPlan] = useState<Plan | null>(null);
   const [release, setRelease] = useState<Release | null>(null);
   const [detail, setDetail] = useState<{ subject: string; patch: string } | null>(null);
   const [showDiff, setShowDiff] = useState(false);
@@ -68,9 +60,6 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     setGraphSelection([]);
     setGraphScope(null);
     setAcceptedRegression(false);
-    setPlan(null);
-    setPicks([]);
-    setBase(next?.common ?? '');
     setShowDiff(false);
     setDetail(null);
   }
@@ -78,24 +67,20 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   async function load(path: string, refresh = false) {
     const data = await api.open(path, refresh);
     setRepo(data);
-    if (!prototype) {
-      localStorage.setItem(repoKey, data.path);
-      setRecent(data.path);
-    }
     setRelease(data.release);
-    if (data.release) setBranch(data.release.branch);
+    if (data.path !== repo?.path) setBranch(data.release?.branch ?? defaultBranch());
     const nextPrevious = data.path === repo?.path && data.previous.includes(previous)
       ? previous : data.previous[0] ?? '';
     setPrevious(nextPrevious);
     resetComparison(null);
-    if (nextPrevious) resetComparison(await api.compare(data.path, nextPrevious));
-  }
-
-  function selectRepo() {
-    return run('正在打开仓库', async () => {
-      const path = await open({ directory: true, multiple: false, title: '选择本地 Git 仓库' });
-      if (typeof path === 'string') await load(path);
-    });
+    if (nextPrevious) {
+      try {
+        resetComparison(await api.compare(data.path, nextPrevious));
+      } catch (cause) {
+        setError(String(cause));
+      }
+    }
+    return data.path;
   }
 
   function choosePrevious(next: string) {
@@ -105,18 +90,12 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
     void run('正在对比提交', async () => resetComparison(await api.compare(repo.path, next)));
   }
 
-  function togglePick(id: string) {
-    setPlan(null);
-    setPicks((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  }
-
   async function updateRelease(action: () => Promise<Release>) {
     if (!repo) return;
     try {
       const next = await action();
       setRelease(next.status === 'aborted' ? null : next);
       setGraphScope(null);
-      setPlan(null);
     } catch (cause) {
       await api.recover(repo.path).then(setRelease).catch(() => undefined);
       throw cause;
@@ -138,58 +117,29 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   }
 
   const active = release && release.status !== 'pushed';
-  const steps = prototype ? ['选择发布范围', '创建与推送'] : ['对比提交', '确认发布范围', '创建与推送'];
-  const step = release || graphScope ? steps.length : !prototype && comparison ? 2 : 1;
-  const included = useMemo(() => {
-    const parents = new Map(comparison?.commits.map((item) => [item.id, item.parents]));
-    const reachable = new Set<string>();
-    const queue = [base];
-    while (queue.length) {
-      const oid = queue.pop()!;
-      if (!reachable.has(oid)) {
-        reachable.add(oid);
-        queue.push(...(parents.get(oid) ?? []));
-      }
-    }
-    return reachable;
-  }, [base, comparison]);
-  const outcomes = useMemo(() => {
-    const byShortId = new Map<string, string>();
-    for (const line of comparison?.rangeDiff.split('\n') ?? []) {
-      const entry = /^\s*(?:\d+|-)\:\s+\S+\s+([=!>])\s+\d+\:\s+([0-9a-f]+)/.exec(line);
-      if (entry) byShortId.set(entry[2], { '=': '与上期相同', '!': '补丁变化', '>': '新增' }[entry[1]]!);
-    }
-    const byId = new Map<string, string>();
-    for (const commit of comparison?.commits ?? []) {
-      for (const [shortId, label] of byShortId) {
-        if (commit.id.startsWith(shortId)) byId.set(commit.id, label);
-      }
-    }
-    return byId;
-  }, [comparison]);
-  const repoName = repo?.path.split(/[/\\]/).filter(Boolean).at(-1);
+  const steps = ['选择发布范围', '创建与推送'];
+  const step = release || graphScope ? 2 : 1;
+
+  function removeCurrent(path: string) {
+    if (repo?.path !== path) return;
+    setRepo(null);
+    setPrevious('');
+    setRelease(null);
+    resetComparison(null);
+  }
 
   return (
     <div className="shell">
-      {prototype ? <RepositoryToolbarPrototype
+      <RepositoryToolbarPrototype
+        prototype={prototype}
         current={repo?.path ?? ''}
         busy={!!busy}
-        switchTo={(path) => void run('正在打开仓库', () => load(path))}
-        fetchOrigin={() => { if (repo) void run('正在刷新 origin', () => load(repo.path, true)); }}
-      /> : <header className="topbar">
-        <div className="brand"><span className="mark" aria-hidden="true">↗</span><span>Git Release</span></div>
-        <div className="top-actions">
-          {repoName && <span className="repo-chip" title={repo?.path}>{repoName}</span>}
-          {repo && <button className="button ghost" disabled={!!busy} onClick={() => void run('正在刷新 origin', () => load(repo.path, true))}>刷新远端</button>}
-          {repo && <button className="button secondary" disabled={!!busy} onClick={() => void selectRepo()}>切换仓库</button>}
-        </div>
-      </header>}
+        switchTo={(path) => load(path)}
+        removeCurrent={removeCurrent}
+        fetchOrigin={async () => { if (repo) await load(repo.path, true); }}
+      />
       <main>
-        {!prototype && <section className="hero">
-          <div><h1>准备发版</h1><p>从主分支挑选提交，创建并推送本次发版分支。</p></div>
-          {repo && <span className="main-ref"><span aria-hidden="true" />origin/main</span>}
-        </section>}
-        <nav aria-label="发版进度" className={prototype ? 'steps steps-two' : 'steps'}>
+        <nav aria-label="发版进度" className="steps steps-two">
           {steps.map((name, index) =>
             <div key={name} className={step === index + 1 ? 'current' : step > index + 1 ? 'done' : ''} aria-current={step === index + 1 ? 'step' : undefined}>
               <span className="step-index">{step > index + 1 ? '✓' : index + 1}</span>{name}
@@ -203,17 +153,12 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         </div>
 
         {!repo && <section className="card empty">
-          <span className="empty-icon" aria-hidden="true">⑂</span>
           <h2>打开本地 Git 仓库</h2>
-          <p>选择包含 <code>origin/main</code> 和历史发版分支的仓库。</p>
-          <div className="actions">
-            <button className="button primary" disabled={!!busy} onClick={() => void selectRepo()}>选择仓库 <span aria-hidden="true">↗</span></button>
-            {recent && <button className="button secondary" title={recent} disabled={!!busy} onClick={() => void run('正在打开仓库', () => load(recent))}>打开最近仓库</button>}
-          </div>
+          <p>从顶部的 Current repository 选择仓库，或通过 Add 添加。</p>
         </section>}
 
         {repo && release?.status === 'pushed' && <Card title="推送成功" action={<button className="button secondary" onClick={() => {
-          setRelease(null); setGraphSelection([]); setGraphScope(null); setPlan(null); setBranch(defaultBranch()); setMode('full'); setPicks([]); setBase(comparison?.common ?? '');
+          setRelease(null); setGraphSelection([]); setGraphScope(null); setBranch(defaultBranch());
         }}>开始新发版</button>}>
           <div className="pushed">
             <span className="ok-icon" aria-hidden="true">✓</span>
@@ -251,45 +196,11 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
             {comparison && showDiff && <pre className="patch">{comparison.rangeDiff || '没有补丁差异'}</pre>}
           </Card>
 
-          {comparison && prototype && <Card title="选择发布范围">
+          {comparison && <Card title="选择发布范围">
             <ReleaseGraphPrototype comparison={comparison} previous={previous} selection={graphSelection}
               setSelection={setGraphSelection} busy={!!busy}
               showDetails={(commit) => void run('正在读取提交', async () => setDetail({ subject: commit.subject, patch: await api.detail(repo.path, commit.id) }))}
               onNext={(scope) => { setAcceptedRegression(false); setGraphScope(scope); }} />
-          </Card>}
-          {comparison && !prototype && <Card title="选择发布范围">
-            <div className="scope">
-              <div className="segmented" aria-label="发布模式">
-                <button disabled={!!busy} aria-pressed={mode === 'full'} onClick={() => { setMode('full'); setPlan(null); }}>全量发布</button>
-                <button disabled={!!busy} aria-pressed={mode === 'partial'} onClick={() => { setMode('partial'); setPlan(null); }}>部分发布</button>
-              </div>
-              <label className="branch-label">新发版分支<input disabled={!!busy} value={branch} onChange={(event) => { setBranch(event.target.value); setPlan(null); }} /></label>
-            </div>
-            {mode === 'partial' && <label className="base-label">基准提交<select disabled={!!busy} value={base} onChange={(event) => { setBase(event.target.value); setPicks([]); setPlan(null); }}>
-              <option value={comparison.common}>{comparison.common.slice(0, 8)} · 共同祖先</option>
-              {comparison.commits.filter((item) => comparison.baselines.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.id.slice(0, 8)} · {item.subject}</option>)}
-            </select></label>}
-            {comparison.commits.length > 0 ? <div className="history">
-              <div className="history-caption">{mode === 'partial' ? '勾选基准尚未包含的提交' : '主线提交'}<span>依提交依赖排序</span></div>
-              {comparison.commits.map((item) => <div className="history-row" key={item.id}>
-                {mode === 'partial' && <input type="checkbox" aria-label={`选中 ${item.subject}`} disabled={!!busy || included.has(item.id) || item.merge} checked={picks.includes(item.id)} onChange={() => togglePick(item.id)} />}
-                <code>{item.id.slice(0, 8)}</code>
-                <button className="subject" disabled={!!busy} title={item.subject} onClick={() => void run('正在读取提交', async () => setDetail({ subject: item.subject, patch: await api.detail(repo.path, item.id) }))}>{item.subject}</button>
-                {mode === 'partial' && included.has(item.id) && <span className="chip">基准包含</span>}
-                {item.merge ? <span className="chip" title="可随基准带入">合并</span> :
-                  outcomes.has(item.id) && <span className="chip">{outcomes.get(item.id)}</span>}
-                <span className="muted author">{item.author}</span>
-              </div>)}
-            </div> : <p className="muted">当前主线没有新增提交。</p>}
-            <div className="actions group">
-              {mode === 'partial' && <span className="muted small">已勾选 {picks.length} 条</span>}
-              <button className="button primary" disabled={!!busy || !branch.trim()} onClick={() => void run('正在计算发布预览', async () => {
-                setPlan(await api.preview(repo.path, {
-                  previous: comparison.previousOid, main: comparison.mainOid, branch: branch.trim(),
-                  mode: mode === 'full' ? { kind: 'full' } : { kind: 'partial', base, picks },
-                }));
-              })}>预览发版 <span aria-hidden="true">→</span></button>
-            </div>
           </Card>}
         </>}
         {repo && comparison && graphScope && !release && <Card title="创建与推送">
@@ -319,17 +230,6 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
           </div>
         </Card>}
       </main>
-
-      {plan && repo && !release && <div className="overlay">
-        <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="preview-title">
-          <div className="card-heading"><h2 id="preview-title">确认创建分支</h2><button className="text-button" disabled={!!busy} onClick={() => setPlan(null)}>返回</button></div>
-          <p><code>{plan.request.branch}</code> · 基准 <code>{plan.base.slice(0, 8)}</code></p>
-          <h3>基准包含的待发布提交</h3><CommitList rows={plan.included} />
-          <h3>按顺序 cherry-pick</h3><CommitList rows={plan.picks.map((id) => comparison?.commits.find((item) => item.id === id) ?? { id, subject: id })} />
-          {error && <p className="notice error" role="alert">{error}</p>}
-          <div className="actions group"><button className="button primary" disabled={!!busy} onClick={() => void run('正在创建发版分支', () => updateRelease(() => api.create(repo.path, plan.request)))}>{busy || '创建发版分支'}</button></div>
-        </section>
-      </div>}
 
       {detail && <div className="overlay">
         <section className="dialog detail" role="dialog" aria-modal="true" aria-labelledby="detail-title">

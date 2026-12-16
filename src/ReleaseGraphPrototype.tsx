@@ -1,12 +1,11 @@
 import type { Commit, Comparison, CommitSummary, Request } from './api';
-import { previousPatches } from './releasePrototype';
 import './release-graph-prototype.css';
 
 export type ReleaseScope = {
   base: string;
   included: Commit[];
   picks: Commit[];
-  missing: ReturnType<typeof previousPatches>;
+  missing: Comparison['previousPatches'];
   mode: Request['mode'];
 };
 
@@ -40,7 +39,7 @@ export function deriveScope(comparison: Comparison, selection: string[]): Releas
     base,
     included: comparison.commits.filter(({ id }) => included.has(id)),
     picks,
-    missing: previousPatches(comparison).filter(({ equivalent }) => !equivalent || !ids.has(equivalent)),
+    missing: comparison.previousPatches.filter(({ equivalent }) => !equivalent || !ids.has(equivalent)),
     mode: base === comparison.mainOid ? { kind: 'full' } : { kind: 'partial', base, picks: picks.map(({ id }) => id) },
   };
 }
@@ -116,7 +115,7 @@ export default function ReleaseGraphPrototype({ comparison, previous, selection,
   busy: boolean;
 }) {
   const scope = deriveScope(comparison, selection);
-  const prior = previousPatches(comparison);
+  const prior = comparison.previousPatches;
   const rows: Row[] = [
     ...comparison.commits.slice().reverse().map((commit) => ({ ...commit, ref: commit.id === comparison.mainOid ? 'origin/main' : undefined })),
     ...prior.slice().reverse().map((commit) => ({ ...commit, previous: true, ref: commit.id === comparison.previousOid ? previous : undefined })),

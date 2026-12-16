@@ -93,3 +93,29 @@
 .prototype-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid #dce5db; }
 .prototype-add-dialog .prototype-add-primary { background: #205939; border-color: #205939; color: white; }
 .prototype-add-dialog .prototype-add-primary:hover:enabled { background: #17482d; }
+.repository-context-menu {
+  position: fixed;
+  z-index: 4;
+  width: 195px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dce5db;
+  border-radius: 7px;
+  box-shadow: 0 8px 24px #13291e24;
+}
+.repository-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  text-align: left;
+  border: 0;
+  border-radius: 4px;
+  color: #18281e;
+  background: transparent;
+  font-size: 13px;
+}
+.repository-context-menu button:hover, .repository-context-menu button:focus-visible { background: #edf4ec; }
+.repository-context-menu [role=separator] { margin: 4px 3px; border-top: 1px solid #dce5db; }
+.repository-toolbar-error { position: absolute; left: 12px; top: 64px; background: #fff0ea; color: #762d28; border-radius: 7px; padding: 8px 12px; }
+.repository-toolbar-error button { margin-left: 8px; }
+.repository-dialog-error { margin-top: 10px; color: #762d28; }

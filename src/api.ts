@@ -12,6 +12,7 @@ export type Release = {
   diagnostic: string | null;
 };
 export type Repository = { path: string; previous: string[]; release: Release | null };
+export type PreviousPatch = CommitSummary & { parents: string[]; equivalent: string | null };
 export type Comparison = {
   previousOid: string;
   mainOid: string;
@@ -19,6 +20,7 @@ export type Comparison = {
   commits: Commit[];
   baselines: string[];
   rangeDiff: string;
+  previousPatches: PreviousPatch[];
 };
 export type Request = {
   previous: string;

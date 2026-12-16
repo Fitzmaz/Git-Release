@@ -200,6 +200,11 @@ fn compares_the_prior_patch_series_after_a_cherry_pick_release() {
     git(&f.repo, &["cherry-pick", &pick]);
     git(&f.repo, &["push", "origin", "release/test"]);
     let diff = compare(&f.repo, "release/test").unwrap();
+    assert_eq!(diff.previous_patches.len(), 1);
+    assert_eq!(
+        diff.previous_patches[0].equivalent.as_deref(),
+        Some(pick.as_str())
+    );
     assert!(diff
         .range_diff
         .lines()
