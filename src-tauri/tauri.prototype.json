@@ -1,0 +1,8 @@
+{
+  "build": { "devUrl": "http://127.0.0.1:1420/?prototype=repository" },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Repository interaction prototype", "width": 1160, "height": 820, "minWidth": 820, "minHeight": 620 }
+    ]
+  }
+}

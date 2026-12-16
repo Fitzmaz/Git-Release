@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "Allow the main window to choose a local repository.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

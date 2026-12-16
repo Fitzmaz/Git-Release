@@ -1,0 +1,20 @@
+.steps.steps-two { grid-template-columns: repeat(2, 1fr); }
+.prototype-graph { position: relative; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.prototype-graph-drawing { position: relative; flex-shrink: 0; margin-inline: 11px 4px; }
+.prototype-graph-drawing i { position: absolute; top: 0; height: 2px; background: #3d8056; transform-origin: left center; }
+.prototype-graph-drawing b { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: #3d8056; transform: translate(-50%, -50%); }
+.prototype-graph-drawing .prior-line, .prototype-graph-drawing .prior-node { background: #96714a; }
+.prototype-graph ul { margin: 0; padding: 0; list-style: none; flex: 1; min-width: 0; }
+.prototype-graph li { height: 38px; display: flex; align-items: center; gap: 9px; padding-inline: 7px 11px; font-size: 13px; border-bottom: 1px solid #eaf0e9; }
+.prototype-graph li:last-child { border-bottom: 0; }
+.prototype-graph li.graph-selected { background: #edf4ec; }
+.prototype-graph li input, .graph-checkbox-space { width: 14px; height: 14px; margin: 0; flex-shrink: 0; accent-color: var(--green); }
+.prototype-graph li code { flex-shrink: 0; color: #3b6448; }
+.graph-subject { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.prototype-regression { margin: 13px 0; padding: 11px 14px; border-radius: 8px; border: 1px solid #e7c99d; background: #fff5e5; color: #64401b; font-size: 13px; }
+.prototype-regression ul { margin: 6px 0 0; padding-left: 17px; }
+.prototype-regression li + li { margin-top: 4px; }
+.prototype-regression span { color: #694d31; }
+.prototype-scope-footer { margin-top: 15px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.prototype-scope-footer div { display: flex; align-items: center; gap: 12px; }
+.prototype-confirm-regression { display: flex; align-items: center; margin-top: 12px; gap: 7px; }
