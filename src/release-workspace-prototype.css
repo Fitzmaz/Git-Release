@@ -72,7 +72,8 @@ main.workspace-prototype-main { width: 100%; padding: 0; }
 }
 .workspace-file-added { color: #216e39; }
 .workspace-file-deleted { color: #aa3038; }
-.workspace-file-modified { color: #8a5a19; }
+.workspace-file-modified { display: grid; place-items: center; color: #8a5a19; }
+.workspace-file-modified::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .workspace-diff { grid-column: 3; }
 .workspace-pane-title {
   position: sticky;

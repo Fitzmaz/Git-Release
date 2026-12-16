@@ -31,7 +31,7 @@ const files = [
 const fileStatuses = {
   added: { icon: '+', label: '新增' },
   deleted: { icon: '−', label: '删除' },
-  modified: { icon: '±', label: '修改' },
+  modified: { icon: '', label: '修改' },
 };
 
 function changedFiles(id: string) {
