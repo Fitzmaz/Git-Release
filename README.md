@@ -47,6 +47,13 @@ cargo clean --manifest-path src-tauri/Cargo.toml
 rm -rf dist node_modules/.vite node_modules/.vite-temp
 ```
 
-也可在 GitHub Actions 手动运行 **Desktop installers**，生成两个平台的安装包。安装包面向本地测试。macOS 包使用本地临时签名，Windows 包没有发布签名。
+### GitHub Actions 打包
+
+工作流进入 GitHub 仓库的默认分支后，在 **Actions → Desktop installers → Run workflow** 选择要构建的分支并运行。两项任务分别在 macOS arm64 和 Windows x64 runner 上测试并打包。任务完成后，从运行详情的 **Artifacts** 下载：
+
+- `git-release-macos-arm64`，包含 Apple Silicon 的 DMG。
+- `git-release-windows-x64`，包含 Windows x64 的 NSIS 安装程序。
+
+安装包面向本地测试。macOS 包使用本地临时签名，Windows 包没有发布签名。操作步骤见 [GitHub Actions 手动运行文档](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。
 
 在打包命令的环境中设置 `VITE_RELEASE_PROTOTYPE=1`，即可生成使用示例数据的原型安装包。

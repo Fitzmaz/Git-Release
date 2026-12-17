@@ -6,27 +6,38 @@ on:
 permissions:
   contents: read
 
+env:
+  RUSTUP_TOOLCHAIN: '1.96.0'
+  VITE_RELEASE_PROTOTYPE: '0'
+
 jobs:
   package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - platform: macos-arm64
+            runner: macos-15
             target: aarch64-apple-darwin
             artifact: artifacts/*.dmg
-          - runner: windows-2022
+          - platform: windows-x64
+            runner: windows-2025
             target: x86_64-pc-windows-msvc
             artifact: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-      - name: Install the Rust target
-        run: rustup target add ${{ matrix.target }}
+      - name: Install Rust and the build target
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
       - run: npm ci
       - name: Verify Git release operations on the host
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
@@ -35,9 +46,9 @@ jobs:
         run: ./scripts/package-macos.sh
       - name: Build the Windows installer
         if: runner.os == 'Windows'
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles nsis --ci
-      - uses: actions/upload-artifact@v4
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles nsis --ci -- --locked
+      - uses: actions/upload-artifact@v7
         with:
-          name: git-release-${{ matrix.target }}
+          name: git-release-${{ matrix.platform }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error

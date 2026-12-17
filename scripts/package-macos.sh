@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-npm run tauri -- build --target aarch64-apple-darwin --bundles app --ci
+npm run tauri -- build --target aarch64-apple-darwin --bundles app --ci -- --locked
 
 version=$(node -p 'require("./package.json").version')
 app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Git Release.app"
