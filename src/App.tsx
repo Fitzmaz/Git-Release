@@ -175,6 +175,7 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         </>}>
           <p>分支已推送到 origin，可在 Jenkins 中选择该分支。</p>
           <p className="release-page-branch"><code>{release.branch}</code></p>
+          {release.diagnostic && <pre className="diagnostic" role="status">{release.diagnostic}</pre>}
         </ReleasePage>}
 
         {repo && active && <ReleasePage title={release.status === 'conflict' ? '处理 cherry-pick' : '检查发版分支'} actions={<>

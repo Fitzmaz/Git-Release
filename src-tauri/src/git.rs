@@ -574,6 +574,32 @@ fn worktree(repo: &Path, session: &Session) -> Result<()> {
     Ok(())
 }
 
+fn remove_worktree(repo: &Path, path: &Path) -> Result<()> {
+    git(
+        repo,
+        &["worktree", "remove", path.to_str().ok_or("无效工作目录")?],
+    )?;
+    Ok(())
+}
+
+fn cleanup_pushed_worktree(repo: &Path, session: &Session) -> Result<()> {
+    worktree(repo, session)?;
+    let changes = git(
+        &session.worktree,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignored",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    if !changes.is_empty() {
+        return Err("工作目录中有未提交的改动、未跟踪文件或忽略文件。".into());
+    }
+    remove_worktree(repo, &session.worktree)
+}
+
 fn conflicts(path: &Path) -> Result<Vec<String>> {
     Ok(git(
         path,
@@ -807,14 +833,7 @@ pub fn resolve(repo: &Path, proceed: bool) -> Result<Release> {
             git(&session.worktree, &["cherry-pick", "--abort"])?;
         }
         // Git refuses to remove a dirty worktree. Preserve any additional changes.
-        git(
-            repo,
-            &[
-                "worktree",
-                "remove",
-                session.worktree.to_str().ok_or("无效工作目录")?,
-            ],
-        )?;
+        remove_worktree(repo, &session.worktree)?;
         git(repo, &["branch", "-D", &session.branch])?;
     }
     session.phase = "aborted".into();
@@ -898,5 +917,12 @@ pub fn push(repo: &Path) -> Result<Release> {
     session.phase = "pushed".into();
     session.diagnostic = None;
     save_session(repo, &session)?;
+    if let Err(error) = cleanup_pushed_worktree(repo, &session) {
+        session.diagnostic = Some(format!(
+            "已保留发版工作目录 {}\n{error}",
+            session.worktree.display()
+        ));
+        save_session(repo, &session)?;
+    }
     present(repo, &session)
 }

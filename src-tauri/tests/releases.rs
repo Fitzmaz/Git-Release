@@ -103,12 +103,39 @@ fn full_release_pushes_the_main_snapshot_and_preserves_working_files() {
     assert_eq!(preview.base, tip);
     let release = create(&f.repo, preview.request).unwrap();
     assert_eq!(release.status, "ready");
-    push(&f.repo).unwrap();
+    let pushed = push(&f.repo).unwrap();
+    assert_eq!(pushed.status, "pushed");
+    assert!(!Path::new(&release.worktree).exists());
+    assert!(!git(&f.repo, &["worktree", "list", "--porcelain"])
+        .contains("branch refs/heads/release/20261208"));
+    assert_eq!(git(&f.repo, &["rev-parse", "release/20261208"]), tip);
     assert_eq!(git(&f.remote, &["rev-parse", "release/20261208"]), tip);
     assert_eq!(git(&f.repo, &["branch", "--show-current"]), "main");
     assert_eq!(
         fs::read_to_string(f.repo.join("same.txt")).unwrap(),
         "dirty"
+    );
+}
+
+#[test]
+fn push_preserves_uncommitted_worktree_files_and_reports_cleanup_failure() {
+    let f = Fixture::new();
+    let tip = f.commit(".gitignore", "ignored-notes.txt\n", "ignore local notes");
+    let release = create(&f.repo, f.request(None, vec![])).unwrap();
+    let local_file = Path::new(&release.worktree).join("ignored-notes.txt");
+    fs::write(&local_file, "keep this").unwrap();
+    let pushed = push(&f.repo).unwrap();
+    assert_eq!(pushed.status, "pushed");
+    assert_eq!(fs::read_to_string(local_file).unwrap(), "keep this");
+    assert_eq!(git(&f.remote, &["rev-parse", &release.branch]), tip);
+    assert!(pushed
+        .diagnostic
+        .as_deref()
+        .unwrap()
+        .contains(&release.worktree));
+    assert_eq!(
+        recover(&f.repo).unwrap().unwrap().diagnostic,
+        pushed.diagnostic
     );
 }
 
