@@ -144,7 +144,8 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
   }
 
   return (
-    <div className={showWorkspace ? 'shell shell-release-workspace' : showReleasePage ? 'shell shell-release-page' : 'shell'} style={showWorkspace ? workspaceStyle : undefined}>
+    <div className={`shell${repo ? ' shell-aligned-toolbar' : ''}${showReleasePage ? ' shell-release-page' : ''}`}
+      style={repo ? workspaceStyle : undefined}>
       <RepositoryToolbarPrototype
         prototype={prototype}
         current={repo?.path ?? ''}

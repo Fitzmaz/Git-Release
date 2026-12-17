@@ -1,9 +1,9 @@
-.shell-release-workspace {
+.shell-aligned-toolbar {
   --workspace-middle: clamp(150px, var(--workspace-middle-size, 21vw), calc(100% - 440px));
   --workspace-left: clamp(220px, var(--workspace-left-size, 29vw), calc(100% - var(--workspace-middle) - 220px));
   --workspace-header-height: 64px;
 }
-.shell-release-workspace .prototype-repositories { flex: 0 0 var(--workspace-left); width: var(--workspace-left); }
+.shell-aligned-toolbar .prototype-repositories { flex: 0 0 var(--workspace-left); width: var(--workspace-left); }
 main.workspace-prototype-main { width: 100%; padding: 0; }
 .workspace-prototype-main > .feedback:not(:empty) { padding: 8px 14px 0; }
 .release-workspace-prototype {
