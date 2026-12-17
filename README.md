@@ -10,17 +10,25 @@
 4. 预览并创建发版分支。如果 cherry-pick 冲突，在应用打开的独立目录中解决，再点击继续。
 5. 核对并推送。复制发版分支名，在 Jenkins 网页中使用。
 
-## 开发与打包
+## 常用命令
 
-安装 Node.js 22、Rust 1.96 或更新版本，以及对应系统的 [Tauri 构建工具](https://v2.tauri.app/start/prerequisites/)。
+安装 Node.js 22、Rust 1.96 或更新版本，以及对应系统的构建工具。以下命令在项目根目录运行。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
 
-```sh
-npm ci
-npm run tauri -- dev
-cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
-```
+| 用途 | 命令 |
+| --- | --- |
+| 安装前端依赖 | `npm ci` |
+| 启动前端开发服务 | `npm run dev` |
+| 启动 Tauri 桌面开发版 | `npm run tauri -- dev` |
+| 在浏览器预览原型 | `npm run prototype` |
+| 启动桌面原型 | `npm run prototype:desktop` |
+| 编译前端并检查 TypeScript | `npm run build` |
+| 运行 Git 集成测试 | `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features` |
 
-在对应系统执行打包命令。macOS 安装包输出到 `artifacts/`，Windows 安装包输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。
+前端开发服务监听 `127.0.0.1:1420`。桌面开发版会自动启动该服务，适合调试实际 Git 操作、系统文件夹选择和 Finder 定位。原型使用示例数据。四种启动命令共用端口，每次运行其中一种。
+
+### 打包与清理
+
+默认打包 macOS Apple Silicon 版。需要 Windows 安装包时，在 Windows 上运行对应命令。
 
 ```sh
 # macOS Apple Silicon
@@ -28,6 +36,15 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
 
 # Windows x64
 npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+macOS DMG 输出到 `artifacts/`。Windows 安装包默认输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，如需清理构建缓存，先把安装包移到 `artifacts/`。
+
+打包完成并确认安装包已保存到 `artifacts/` 后，清理构建缓存：
+
+```sh
+cargo clean --manifest-path src-tauri/Cargo.toml
+rm -rf dist node_modules/.vite node_modules/.vite-temp
 ```
 
 也可在 GitHub Actions 手动运行 **Desktop installers**，生成两个平台的安装包。安装包面向本地测试。macOS 包使用本地临时签名，Windows 包没有发布签名。
