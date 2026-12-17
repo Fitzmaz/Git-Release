@@ -241,7 +241,7 @@ export default function ReleaseWorkspace({
         {!options.length && <li className="workspace-empty">没有匹配的发版分支</li>}
       </ul> : <div className="workspace-history-scroll">
         <div className="workspace-history-rows">
-          <Graph rows={rows} />
+          {rows.some((commit) => commit.merge) && <Graph rows={rows} />}
           <ul aria-label="Git 提交图">
             {rows.map((row) => {
               const date = new Date(row.authoredAt);

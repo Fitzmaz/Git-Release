@@ -34,6 +34,7 @@ main.workspace-prototype-main { width: 100%; padding: 0; }
 .workspace-history-rows > ul { flex: 1; min-width: 0; }
 .release-workspace-prototype ul { list-style: none; margin: 0; padding: 0; }
 .workspace-history-rows li { height: 38px; display: flex; align-items: center; padding: 0 8px 0 2px; gap: 5px; }
+.workspace-history-rows > ul:first-child li { padding-inline-start: 12px; }
 .workspace-history-rows li:hover, .workspace-branch-options button:hover, .workspace-files button:hover { background: var(--pane-hover); }
 .workspace-history-rows .workspace-current, .workspace-files button[aria-current], .workspace-branch-options button[aria-current] { background: var(--pane-selected); }
 .workspace-history-rows input { flex-shrink: 0; accent-color: #286345; margin: 0 2px 0 0; }
