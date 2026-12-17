@@ -292,3 +292,28 @@ fn workspace_reads_real_history_and_individual_file_changes() {
     assert!(!patch.contains("same.txt"));
     assert_eq!(commit_files(&f.repo, &f.base).unwrap()[0].status, "added");
 }
+
+#[test]
+fn starting_new_release_dismisses_only_the_completed_session() {
+    use git_release::git::{acknowledge_push, open};
+    let f = Fixture::new();
+    let tip = f.commit("shipped.txt", "published\n", "ship");
+    let request = f.request(None, vec![]);
+    let release = create(&f.repo, request).unwrap();
+    assert!(acknowledge_push(&f.repo, &release.branch).is_err());
+    assert_eq!(
+        open(&f.repo, false).unwrap().release.unwrap().status,
+        "ready"
+    );
+    push(&f.repo).unwrap();
+    assert_eq!(
+        open(&f.repo, false).unwrap().release.unwrap().status,
+        "pushed"
+    );
+    assert!(acknowledge_push(&f.repo, "release/other").is_err());
+    acknowledge_push(&f.repo, &release.branch).unwrap();
+    assert!(open(&f.repo, false).unwrap().release.is_none());
+    acknowledge_push(&f.repo, &release.branch).unwrap();
+    assert_eq!(git(&f.remote, &["rev-parse", &release.branch]), tip);
+    assert_eq!(git(&f.repo, &["rev-parse", &release.branch]), tip);
+}

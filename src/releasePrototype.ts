@@ -111,6 +111,12 @@ export const prototypeApi: typeof api = {
     releases.set(repo, release);
     return release;
   },
+  async acknowledgePush(repo, branch) {
+    const release = releases.get(repo);
+    if (!release) return;
+    if (release.status !== 'pushed' || release.branch !== branch) throw new Error('当前发版记录已变化，请重新打开仓库。');
+    releases.delete(repo);
+  },
   async skip(repo) { return releases.get(repo)!; },
   async openWorktree() {},
 };

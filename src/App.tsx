@@ -167,9 +167,10 @@ export default function App({ prototype = false }: { prototype?: boolean }) {
         </section>}
 
         {repo && release?.status === 'pushed' && <ReleasePage title="推送成功" actions={<>
-          <button className="button secondary" onClick={() => {
+          <button className="button secondary" disabled={!!busy} onClick={() => void run('正在开始新发版', async () => {
+            await api.acknowledgePush(repo.path, release.branch);
             setRelease(null); setGraphSelection([]); setGraphScope(null); setBranch(defaultBranch());
-          }}>开始新发版</button>
+          })}>开始新发版</button>
           <button className="button primary" onClick={() => copyText(release.branch)}>复制分支名</button>
         </>}>
           <p>分支已推送到 origin，可在 Jenkins 中选择该分支。</p>

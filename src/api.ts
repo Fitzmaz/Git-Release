@@ -45,6 +45,7 @@ export const api = {
   recover: (repo: string) => invoke<Release | null>('release_status', { repo }),
   resolve: (repo: string, proceed: boolean) => invoke<Release>('resolve_release', { repo, proceed }),
   push: (repo: string) => invoke<Release>('push_release', { repo }),
+  acknowledgePush: (repo: string, branch: string) => invoke<void>('acknowledge_release_push', { repo, branch }),
   skip: (repo: string) => invoke<Release>('skip_pick', { repo }),
   openWorktree: (repo: string) => invoke<void>('open_worktree', { repo }),
 };

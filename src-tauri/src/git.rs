@@ -651,6 +651,17 @@ pub fn recover(repo: &Path) -> Result<Option<Release>> {
         .transpose()
 }
 
+pub fn acknowledge_push(repo: &Path, branch: &str) -> Result<()> {
+    let _lock = lock_session(repo)?;
+    let Some(session) = read_session(repo)? else {
+        return Ok(());
+    };
+    if session.phase != "pushed" || session.branch != branch {
+        return Err("当前发版记录已变化，请重新打开仓库。".into());
+    }
+    fs::remove_file(session_dir(repo)?.join("session.json")).map_err(|error| error.to_string())
+}
+
 fn remote_tip(repo: &Path, branch: &str) -> Result<Option<String>> {
     let head = format!("refs/heads/{branch}");
     let push_urls = git(repo, &["remote", "get-url", "--push", "--all", "origin"])?;

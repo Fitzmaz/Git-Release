@@ -76,6 +76,11 @@ async fn push_release(repo: PathBuf) -> Result<Release> {
 }
 
 #[tauri::command]
+async fn acknowledge_release_push(repo: PathBuf, branch: String) -> Result<()> {
+    run_git(repo, move |path| git::acknowledge_push(path, &branch)).await
+}
+
+#[tauri::command]
 async fn skip_pick(repo: PathBuf) -> Result<Release> {
     run_git(repo, git::skip).await
 }
@@ -201,6 +206,7 @@ pub fn run() {
             resolve_release,
             skip_pick,
             push_release,
+            acknowledge_release_push,
             release_status,
             open_repository_location,
             open_worktree
